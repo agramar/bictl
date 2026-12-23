@@ -2,7 +2,7 @@
 
 use crate::{
     catalog::{Catalog, Field, FilePart, Operation},
-    metadata, names,
+    complete, metadata, names,
 };
 use clap::{
     builder::{FalseyValueParser, PossibleValuesParser},
@@ -71,6 +71,24 @@ pub fn build(catalog: &Catalog) -> Command {
                 .value_name("TEXT")
                 .help("Only methods whose name, command, path or summary contains TEXT"),
         ),
+    )
+    .subcommand(
+        Command::new("completions")
+            .about("Print the script that completes commands with the Tab key")
+            .long_about(
+                "Print the script that completes commands with the Tab key.\n\nAdd one of these lines to the startup file of your shell:\n\n\
+                 bash (~/.bashrc):       eval \"$(bictl completions bash)\"\n\
+                 zsh (~/.zshrc):         eval \"$(bictl completions zsh)\"   # after compinit\n\
+                 fish (config.fish):     bictl completions fish | source\n\
+                 PowerShell ($PROFILE):  bictl completions powershell | Out-String | Invoke-Expression",
+            )
+            .arg(
+                Arg::new("shell")
+                    .value_name("SHELL")
+                    .required(true)
+                    .value_parser(PossibleValuesParser::new(complete::SHELLS))
+                    .help("Shell that reads the script"),
+            ),
     )
 }
 

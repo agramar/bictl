@@ -2,6 +2,7 @@ mod auth;
 mod body;
 mod catalog;
 mod cli;
+mod complete;
 mod error;
 mod exec;
 mod http;
@@ -21,7 +22,13 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let catalog = Catalog::load();
-    let matches = cli::build(&catalog).get_matches();
+    let command = cli::build(&catalog);
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if args.first().is_some_and(|a| a == complete::COMMAND) {
+        print!("{}", complete::answer(&command, &args[1..]));
+        return ExitCode::SUCCESS;
+    }
+    let matches = command.get_matches();
     match run(&catalog, &matches) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -36,6 +43,10 @@ fn run(catalog: &Catalog, matches: &clap::ArgMatches) -> Result<()> {
     match group {
         "api" => return exec::api(&mut Context::new(catalog, m), m),
         "methods" => return methods(&Context::new(catalog, m), m),
+        "completions" => {
+            let script = complete::script(exec::text(m, "shell").unwrap_or_default());
+            return output::write(&Context::new(catalog, m).g, script.as_bytes());
+        }
         _ => {}
     }
     let (name, m) = m.subcommand().expect("a command is required");
