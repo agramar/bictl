@@ -31,7 +31,8 @@ bictl auth status
 - **A note about the environment** is fine, also with `"signedIn": false`: commands sign in with the `TABLEAU_*` variables and
   not with a saved sign-in.
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
-  you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
+  you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`). `bictl auth list`
+  shows them all.
 
 - **Older than 0.5.0:** `--site-id` has no effect without `--token`, although `--dry-run` shows it, and `auth status` shows the
   saved sign-in even if commands use the environment. Offer to update.
@@ -67,6 +68,9 @@ bictl workbook update 'Monthly Sales' --project-id Finance --owner-id ana@exampl
 
 - Names are not unique across projects. With several matches the command does nothing and lists the LUIDs with their projects.
   Show them and ask which one is meant; do not pick one yourself.
+- A path says which one it is: `'Finance/Monthly Sales'` (project and workbook, data source, flow or project),
+  `'Monthly Sales/Overview'` (workbook and view), `'Overview/My filters'` (view and custom view). It can start further up, as in
+  `'Finance/EMEA/Monthly Sales/Overview'`. Use one if the user named the project or the workbook.
 - A command that changes something prints the LUID and the project it found. Check that it is the right item.
 - For other types, and if you know only a part of the name, use the list. The LUID is not the number in a browser address
   such as `/workbooks/1234`.
@@ -83,10 +87,11 @@ Filters are `FIELD:OPERATOR:VALUE` (`eq`, `in`, `gt`, `gte`, `lt`, `lte`, `has`)
 - The default is JSON. A list is nested under its plural and singular name: `.workbooks.workbook[]`, `.users.user[]`,
   `.projects.project[]`. It is always an array, also with one item or none. Lists inside an item may be missing, so write
   `.tags.tag[]?` for those.
-- **A list command returns one page (100 items) without a warning.** Use `--all` for every page. Only JSON shows the total,
-  in `pagination.totalAvailable`; from CSV you cannot tell that items are missing.
+- **A list command returns one page (100 items).** Use `--all` for every page. "warning: these are only 100 of 250 items" on
+  standard error means that the rest is missing, so do not count or report such a list as complete.
 - **Read lists as `-o csv --columns a,b.c`.** JSON repeats every field name for every item, so a list with a few columns is
-  often less than a fifth of its size. Use JSON for a single item, for nested data, and to find out which columns there are.
+  often less than a fifth of its size. Use JSON for a single item, for nested data, and to find out which columns there are;
+  `--columns` makes it shorter too.
 - `-o table` is for people: it cuts long values off with `…`, so do not take IDs or names from it.
 - `-O FILE` writes to a file. Use it for downloads, images, PDFs and long lists, and then read only the part you
   need. Existing files are not overwritten when the server chooses the name.
@@ -115,7 +120,15 @@ Do not unset it or go around it with other tools. Say what you wanted to change 
 ## 6. Wait for jobs and handle errors
 
 Refreshes, `--as-job` publishing and imports only start a job. Add `--wait` to wait for the result; the command fails if the
-job fails. `bictl job get LUID` shows the details later.
+job fails. `bictl job get LUID` shows the details later. A refresh can take hours: with `--wait-timeout SECONDS` the command stops
+waiting after that time, with exit code 1 and "has not finished". The job goes on, so do not start it again; run
+`bictl job get LUID --wait` instead.
+
+"Why is the dashboard not up to date?" and "What failed last night?" take one command, for administrators:
+
+```sh
+bictl job failures --since 24h -o csv --columns name,type,endedAt,reason
+```
 
 | Exit code | Meaning | What to do |
 | --- | --- | --- |

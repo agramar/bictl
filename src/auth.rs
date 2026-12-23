@@ -1,4 +1,4 @@
-//! `bictl auth login`, `logout`, `switch-site` and `status`.
+//! `bictl auth login`, `logout`, `switch-site`, `status` and `list`.
 
 use crate::{
     catalog::Operation,
@@ -8,6 +8,7 @@ use crate::{
     output,
     session::{env_credentials, login_label, Context, Credentials, Session},
     store,
+    time::utc,
 };
 use clap::ArgMatches;
 use serde_json::json;
@@ -194,6 +195,32 @@ pub fn status(ctx: &mut Context) -> Result<()> {
         Some(s) => show(ctx, &s),
         None => Err(Error::Auth(format!("profile '{}' is not signed in", ctx.g.profile))),
     }
+}
+
+/// Lists the saved sign-ins. Whether their sessions are still valid is known only to the servers, which are not asked.
+pub fn list(ctx: &Context) -> Result<()> {
+    let other = if ctx.g.token.is_some() {
+        Some("the token in --token or TABLEAU_TOKEN")
+    } else {
+        ctx.environment().map(|_| "the credentials in the environment")
+    };
+    if let Some(other) = other {
+        eprintln!("commands use {other}, not a saved sign-in");
+    }
+    let saved = ctx.every_session()?.into_iter().filter(|(name, s)| !s.is_from_environment(name));
+    let list = saved.map(|(name, s)| {
+        json!({
+            "current": other.is_none() && name == ctx.g.profile,
+            "profile": name,
+            "server": s.server,
+            "site": s.site,
+            "login": s.login,
+            "remembered": s.remembered.is_some(),
+            // Up to version 0.4.0, the time was not saved.
+            "signedInAt": Some(s.opened).filter(|t| *t > 0).map(utc),
+        })
+    });
+    output::value(&ctx.g, &list.collect())
 }
 
 /// Describes a session; the token itself is never printed.

@@ -233,6 +233,49 @@ fn fetches_every_page() {
 }
 
 #[test]
+fn says_when_a_list_is_cut() {
+    let f = Fixture::new(|r| {
+        let page = |size: u32, total: u32, list: &str| {
+            Some(xml(&format!("<pagination pageNumber=\"1\" pageSize=\"{size}\" totalAvailable=\"{total}\"/>{list}")))
+        };
+        match r.path.split_once("/site-1/")?.1 {
+            p if p.starts_with("projects") => page(100, 100, "<projects><project id=\"p\"/></projects>"),
+            // A list without options for its pages.
+            p if p.starts_with("webhooks") => page(100, 101, "<webhooks/>"),
+            _ => page(100, 250, "<users><user id=\"u\" name=\"n\"><x y=\"z\"/></user></users>"),
+        }
+    });
+    f.login();
+    let run = |args: &[&str]| {
+        let out = f.run(args);
+        assert!(out.status.success());
+        (String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+    };
+    let cut = "warning: these are only 100 of 250 items; use --all for every page\n";
+    // The warning is not part of the list.
+    assert_eq!(run(&["user", "list", "-o", "csv", "--columns", "id"]), ("id\nu\n".into(), cut.into()));
+    assert_eq!(run(&["user", "list", "--page-size", "100"]).1, cut);
+    let next = "warning: these are only 100 of 101 items; use --param pageNumber=2 for the next page\n";
+    assert_eq!(run(&["webhook", "list"]).1, next);
+    assert_eq!(run(&["api", "get", "/api/{api-version}/sites/{site-id}/webhooks", "-o", "csv"]).1, next);
+    // Nothing is missing, or somebody asked for this page.
+    for args in [
+        &["project", "list"][..],
+        &["user", "list", "--page-number", "1"],
+        &["user", "list", "--param", "pageNumber=1"],
+        &["webhook", "list", "--param", "pageNumber=2"],
+        &["api", "get", "/api/{api-version}/sites/{site-id}/webhooks?pageNumber=2"],
+        &["api", "get", "/api/{api-version}/sites/{site-id}/webhooks", "--param", "pageNumber=2"],
+    ] {
+        assert_eq!(run(args).1, "", "{args:?}");
+    }
+    // JSON keeps its shape with fewer columns.
+    let v: Value = serde_json::from_str(&run(&["user", "list", "--columns", "name,x.y"]).0).unwrap();
+    assert_eq!(v["users"], json!({ "user": [{ "name": "n", "x": { "y": "z" } }] }));
+    assert_eq!(v["pagination"]["totalAvailable"], 250);
+}
+
+#[test]
 fn follows_page_tokens_of_pulse() {
     let f = Fixture::new(|r| {
         r.path.starts_with("/api/-/pulse/subscriptions").then(|| {
@@ -648,6 +691,100 @@ fn waits_for_jobs() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["job"]["finishCode"], 1);
     assert_eq!(f.requests()[0].text(), "<tsRequest/>");
+}
+
+#[test]
+fn stops_waiting_after_a_while() {
+    let f = Fixture::new(|r| match r.path.as_str() {
+        p if p.ends_with("/refresh") => Some(xml("<job id=\"j1\" mode=\"Asynchronous\"/>")),
+        p if p.ends_with("/jobs/j1") => Some(xml("<job id=\"j1\" progress=\"0\"/>")),
+        _ => None,
+    });
+    f.login();
+    let out = f.run(&["workbook", "refresh", W1, "--wait", "--wait-timeout", "1"]);
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(err.contains("job j1 has not finished after 1 s") && err.contains("`bictl job get j1 --wait`"), "{err}");
+    // The answer still tells the state of the job.
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["job"]["progress"], 0);
+    let count = f.requests().len();
+    f.fails(&["workbook", "refresh", W1, "--wait-timeout", "1"], 2);
+    f.fails(&["workbook", "refresh", W1, "--wait", "--wait-timeout", "0"], 2);
+    assert_eq!(f.requests().len(), count);
+}
+
+#[test]
+fn lists_failed_jobs_with_their_reasons() {
+    let mode = Arc::new(Mutex::new(""));
+    let now = mode.clone();
+    let f = Fixture::new(move |r| {
+        let error = |status, code: &str| {
+            Some(Reply(
+                status,
+                vec![],
+                format!("<tsResponse><error code=\"{code}\"><summary>No</summary></error></tsResponse>").into(),
+            ))
+        };
+        let (path, query) = r.path.split_once('?').unwrap_or((&r.path, ""));
+        match path.rsplit('/').next().unwrap() {
+            "jobs" if query.contains("pageNumber=2") => Some(xml(
+                "<pagination pageNumber=\"2\" pageSize=\"1000\" totalAvailable=\"1003\"/><backgroundJobs>\
+                 <backgroundJob id=\"new\" status=\"Failed\" jobType=\"run_flow\" createdAt=\"2026-12-23T03:00:00Z\" endedAt=\"2026-12-23T03:05:00Z\"/>\
+                 </backgroundJobs>",
+            )),
+            "jobs" => Some(xml(
+                "<pagination pageNumber=\"1\" pageSize=\"1000\" totalAvailable=\"1003\"/><backgroundJobs>\
+                 <backgroundJob id=\"old\" status=\"Failed\" jobType=\"refresh_extracts\" createdAt=\"2026-12-23T01:00:00Z\" endedAt=\"2026-12-23T01:05:00Z\"/>\
+                 <backgroundJob id=\"gone\" status=\"Failed\" jobType=\"refresh_extracts\" title=\"Orders\" createdAt=\"2026-12-23T02:00:00Z\" endedAt=\"2026-12-23T02:05:00Z\"/>\
+                 </backgroundJobs>",
+            )),
+            "old" if *now.lock().unwrap() == "limited" => {
+                Some(Reply(429, vec![("Retry-After", "1800".into())], b"<tsResponse><error code=\"429000\"/></tsResponse>".to_vec()))
+            }
+            "old" => Some(xml(&format!(
+                "<job id=\"old\" finishCode=\"1\"><extractRefreshJob><notes>Login failed, for user etl</notes><workbook id=\"{W1}\" name=\"Sales\"/></extractRefreshJob></job>"
+            ))),
+            "new" => Some(xml("<job id=\"new\" finishCode=\"1\"><statusNotes><statusNote type=\"x\" text=\"Out of memory\"/></statusNotes><runFlowJobType><flow id=\"f\" name=\"Clean\"/></runFlowJobType></job>")),
+            "gone" => error(404, "404031"),
+            _ => None,
+        }
+    });
+    f.login();
+    let args = ["job", "failures", "-o", "csv", "--columns", "name,type,id,reason,jobId", "--read-only"];
+    let out = f.run(&args);
+    let (shown, notes) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
+    let expected =
+        format!("name,type,id,reason,jobId\nClean,flow,f,Out of memory,new\nOrders,,,,gone\nSales,workbook,{W1},\"Login failed, for user etl\",old\n");
+    assert_eq!((out.status.code(), shown), (Some(0), expected), "{notes}");
+    assert_eq!(notes, "warning: the server did not give the details of 1 jobs\n");
+    let first = &f.requests()[0].path;
+    assert!(first.contains("/jobs?filter=status:eq:Failed,createdAt:gte:20") && !first.contains("jobType"), "{first}");
+
+    let count = f.requests().len();
+    let out = f.run(&["job", "failures", "--since", "2026-12-01", "--type", "refresh_extracts,run_flow", "--limit", "1"]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("2 older failures are left out"));
+    let rs = f.requests()[count..].to_vec();
+    assert_eq!(rs.len(), 3);
+    assert!(
+        rs[0].path.contains("createdAt:gte:2026-12-01T00:00:00Z,jobType:in:%5Brefresh_extracts,run_flow%5D&"),
+        "{}",
+        rs[0].path
+    );
+    assert!(rs[2].path.ends_with("/jobs/new"));
+
+    // What is known is shown, but not as if it were everything.
+    *mode.lock().unwrap() = "limited";
+    let out = f.run(&args);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).ends_with("Orders,,,,gone\n,,,,old\n"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("some reasons are missing"));
+
+    let count = f.requests().len();
+    f.fails(&["job", "failures", "--since", "yesterday"], 2);
+    let shown = f.ok(&["job", "failures", "--type", "run_flow", "--dry-run"]);
+    assert!(shown.starts_with("# For each job") && shown.contains("jobType:eq:run_flow&") && !shown.contains(TOKEN), "{shown}");
+    assert_eq!(f.requests().len(), count);
 }
 
 #[test]
@@ -1143,6 +1280,130 @@ fn finds_items_by_name() {
 }
 
 #[test]
+fn finds_items_by_path() {
+    // Finance/EMEA and HR/EMEA have a workbook Sales each, and there is another one in the project R/D.
+    let f = Fixture::new(|r| {
+        if r.method != "GET" {
+            return (!r.path.contains("/auth/")).then(|| Reply(204, vec![], vec![]));
+        }
+        let list = |kind: &str, items: &[(&str, &str, &str)]| {
+            let items: String =
+                items.iter().map(|(id, name, inner)| format!("<{kind} id=\"{id}\" name=\"{name}\"{inner}</{kind}>")).collect();
+            let name = if kind == "customView" { "customViews".into() } else { format!("{kind}s") };
+            Some(xml(&format!("<pagination pageNumber=\"1\" pageSize=\"1000\" totalAvailable=\"1\"/><{name}>{items}</{name}>")))
+        };
+        let (path, query) = r.path.split_once("/site-1/")?.1.split_once('?').unwrap_or((r.path.split_once("/site-1/")?.1, ""));
+        let name = query.strip_prefix("filter=name:eq:").and_then(|q| q.split('&').next()).unwrap_or_default();
+        let emea = |id: &str| format!("><project id=\"{id}\" name=\"EMEA\"/>");
+        match (path, name) {
+            ("projects", "") => list(
+                "project",
+                &[
+                    ("fin", "Finance", ">"),
+                    ("hr", "HR", ">"),
+                    ("fin-emea", "EMEA", " parentProjectId=\"fin\">"),
+                    ("hr-emea", "EMEA", " parentProjectId=\"hr\">"),
+                    ("rd", "R/D", ">"),
+                ],
+            ),
+            ("projects", "EMEA") => list(
+                "project",
+                &[("fin-emea", "EMEA", " parentProjectId=\"fin\">"), ("hr-emea", "EMEA", " parentProjectId=\"hr\">")],
+            ),
+            ("projects", _) => list("project", &[]),
+            ("workbooks", "Sales") => list(
+                "workbook",
+                &[
+                    ("w-fin", "Sales", &emea("fin-emea")),
+                    ("w-hr", "Sales", &emea("hr-emea")),
+                    ("w-rd", "Sales", "><project id=\"rd\" name=\"R/D\"/>"),
+                ],
+            ),
+            ("workbooks", "Q1/Q2") => list("workbook", &[("w-q", "Q1/Q2", &emea("fin-emea"))]),
+            ("workbooks", "Both/Ways") => list("workbook", &[("b1", "Both/Ways", &emea("fin-emea"))]),
+            ("workbooks", "Ways") => list("workbook", &[("b2", "Ways", "><project id=\"b\" name=\"Both\"/>")]),
+            ("workbooks", _) => list("workbook", &[]),
+            ("views", "Overview") => list(
+                "view",
+                &[("v-fin", "Overview", "><workbook id=\"w-fin\"/>"), ("v-hr", "Overview", "><workbook id=\"w-hr\"/>")],
+            ),
+            ("views", _) => list("view", &[]),
+            (p, _) if p.starts_with("workbooks/") && p.ends_with("/views") => {
+                let id = p.split('/').nth(1).unwrap();
+                Some(xml(&format!(
+                    "<views><view id=\"{}\" name=\"Overview\"/><view id=\"x\" name=\"Other\"/></views>",
+                    id.replace("w-", "v-")
+                )))
+            }
+            ("workbooks/w-fin", _) => {
+                Some(xml("<workbook id=\"w-fin\" name=\"Sales\"><project id=\"fin-emea\" name=\"EMEA\"/></workbook>"))
+            }
+            ("customviews", "Mine") => list(
+                "customView",
+                &[
+                    ("c1", "Mine", "><view id=\"v\" name=\"Overview\"/><workbook id=\"w\" name=\"Sales\"/>"),
+                    ("c2", "Mine", "><view id=\"v\" name=\"Other\"/><workbook id=\"w\" name=\"Sales\"/>"),
+                ],
+            ),
+            ("customviews", _) => list("customView", &[]),
+            ("users", "twice") => list("user", &[("u1", "twice", ">"), ("u2", "twice", ">")]),
+            ("users", _) => list("user", &[]),
+            _ => None,
+        }
+    });
+    f.login();
+    // The LUID that a command for this item uses.
+    let found = |group: &str, name: &str| {
+        f.ok(&[group, "delete", name, "--yes"]);
+        f.requests().pop().unwrap().path.rsplit('/').next().unwrap().to_string()
+    };
+    assert_eq!(found("workbook", "Finance/EMEA/Sales"), "w-fin");
+    assert_eq!(found("workbook", "HR/EMEA/Sales"), "w-hr");
+    assert_eq!(found("project", "HR/EMEA"), "hr-emea");
+    // A slash can be part of a name.
+    assert_eq!(found("workbook", "R/D/Sales"), "w-rd");
+    assert_eq!(found("workbook", "Q1/Q2"), "w-q");
+    assert_eq!(found("workbook", "Finance/EMEA/Q1/Q2"), "w-q");
+    assert_eq!(found("custom-view", "Overview/Mine"), "c1");
+    assert_eq!(found("custom-view", "Sales/Other/Mine"), "c2");
+    f.ok(&["view", "add-tags", "HR/EMEA/Sales/Overview", "--tag", "t"]);
+    assert!(f.requests().pop().unwrap().path.contains("/views/v-hr/"));
+
+    // The name of the project itself is enough without the list of all projects.
+    let count = f.requests().len();
+    assert!(f.fails(&["workbook", "delete", "D/Sales", "--yes"], 1).contains("no workbook with the name or path D/Sales"));
+    assert_eq!(f.requests().len(), count + 2);
+
+    let count = f.requests().iter().filter(|r| r.method != "GET").count();
+    let e = f.fails(&["workbook", "delete", "EMEA/Sales", "--yes"], 2);
+    assert!(e.contains("2 workbooks have the name EMEA/Sales; use the LUID or a longer path:\n"), "{e}");
+    assert!(e.contains("w-fin  project Finance/EMEA\n") && e.contains("w-hr  project HR/EMEA\n"), "{e}");
+    let e = f.fails(&["project", "delete", "EMEA", "--yes"], 2);
+    assert!(e.contains("such as PROJECT/EMEA:") && e.contains("hr-emea  project HR\n"), "{e}");
+    // The list of views has only the LUIDs of the workbooks; one of these cannot be read.
+    let e = f.fails(&["view", "delete-tag", "Overview", "t", "--yes"], 2);
+    assert!(e.contains("such as WORKBOOK/Overview:") && e.contains("v-fin  project Finance/EMEA  workbook Sales  w"), "{e}");
+    assert!(e.contains("v-hr  workbook w-hr"), "{e}");
+    // An item with the name and another one with the path are not the same.
+    let e = f.fails(&["workbook", "delete", "Both/Ways", "--yes"], 2);
+    assert!(e.contains("b1  project Finance/EMEA") && e.contains("b2  project Both"), "{e}");
+    assert_eq!(f.requests().iter().filter(|r| r.method != "GET").count(), count);
+
+    // Users are in nothing.
+    let count = f.requests().len();
+    assert!(f.fails(&["user", "remove", "twice", "--yes"], 2).contains("2 users have the name twice; use the LUID:\n  u1\n  u2"));
+    assert_eq!(f.requests().len(), count + 1);
+    assert!(f.fails(&["user", "remove", "corp/ana", "--yes"], 1).contains("no user with the name corp/ana"));
+    let count = f.requests().len();
+    let out = f.ok(&["workbook", "refresh", "Finance/Sales", "--dry-run"]);
+    assert!(
+        out.contains("/workbooks?filter=name:eq:Finance/Sales&pageSize=1000\n") && out.contains("/WORKBOOK-ID/refresh"),
+        "{out}"
+    );
+    assert_eq!(f.requests().len(), count);
+}
+
+#[test]
 fn waits_when_the_server_limits_requests() {
     let limit = |after: Option<&str>| {
         let body = "<tsResponse><error code=\"429000\"><summary>Too Many Requests</summary><detail>Slow down.</detail></error></tsResponse>";
@@ -1349,6 +1610,53 @@ fn the_status_shows_what_commands_use() {
     assert!(v["signedIn"] == false && v["note"].as_str().unwrap().contains("--token") && !v.to_string().contains("given"), "{v}");
     let v: Value = serde_json::from_str(&f.ok(&["auth", "status"])).unwrap();
     assert_eq!((&v["login"], &v["site"]), (&json!("pat:ci"), &json!("sales")));
+}
+
+#[test]
+fn lists_saved_sign_ins() {
+    let f = several_sites();
+    assert_eq!(f.ok(&["auth", "list"]), "[]\n");
+    f.login();
+    let more = [
+        "auth",
+        "login",
+        "--profile",
+        "test",
+        "--server",
+        &f.url,
+        "--site",
+        "other",
+        "--pat-name",
+        "ci",
+        "--pat-secret",
+        "s3cret",
+    ];
+    f.ok(&[&more[..], &["--remember"]].concat());
+    // This session is not a sign-in to choose with --profile.
+    assert!(as_robot(&f, "sales", &["project", "list"]).status.success());
+    let mut all = saved_sessions(&f);
+    assert_eq!(all["profiles"].as_object().unwrap().len(), 3);
+    all["profiles"]["default"]["opened"] = json!(0);
+    std::fs::write(f.dir.join("sessions.json"), all.to_string()).unwrap();
+
+    let count = f.log.lock().unwrap().len();
+    let shown = f.ok(&["auth", "list"]);
+    assert!(!shown.contains("token-") && !shown.contains("s3cret"), "{shown}");
+    let v: Value = serde_json::from_str(&shown).unwrap();
+    let of = |i: usize| ["profile", "current", "site", "login", "remembered"].map(|k| v[i][k].clone());
+    assert_eq!(v.as_array().unwrap().len(), 2);
+    assert_eq!(of(0), [json!("default"), json!(true), json!("sales"), json!("pat:ci"), json!(false)]);
+    assert_eq!(of(1), [json!("test"), json!(false), json!("other"), json!("pat:ci"), json!(true)]);
+    assert!(v[0]["signedInAt"].is_null() && v[1]["signedInAt"].as_str().unwrap().starts_with("20"));
+
+    let current = |out: Output| {
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        (v[0]["current"] == true, v[1]["current"] == true, String::from_utf8(out.stderr).unwrap())
+    };
+    assert_eq!(current(f.run(&["auth", "list", "--profile", "test"])), (false, true, String::new()));
+    let (first, second, note) = current(as_robot(&f, "sales", &["auth", "list"]));
+    assert!(!first && !second && note.contains("the credentials in the environment"), "{note}");
+    assert_eq!(f.log.lock().unwrap().len(), count);
 }
 
 #[test]

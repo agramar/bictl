@@ -107,7 +107,7 @@ fn globals() -> Vec<Arg> {
             .short('o')
             .default_value("json")
             .value_parser(PossibleValuesParser::new(["json", "table", "csv", "raw"])),
-        text("g:columns", "A,B", "Columns of table and csv output, for example id,name,project.name").value_delimiter(','),
+        text("g:columns", "A,B", "Columns to show, for example id,name,project.name").value_delimiter(','),
         text("g:out-file", "PATH", "Write the result to a file; - is standard output").short('O'),
         text("g:timeout", "SECONDS", "How long to wait for a response")
             .default_value("300")
@@ -147,7 +147,11 @@ fn extra(group: &str, g: Command) -> Command {
             .mut_subcommand("logout", |c| {
                 c.arg(Arg::new("all").long("all").action(ArgAction::SetTrue).help("Sign out of every saved session"))
             })
-            .subcommand(Command::new("status").about("Show the current sign-in")),
+            .subcommand(Command::new("status").about("Show the current sign-in"))
+            .subcommand(Command::new("list").about("List the saved sign-ins").long_about(
+                "List the saved sign-ins, whose names --profile takes.\n\nNo server is asked, so a session in the list may have \
+                 expired. `bictl auth status --profile NAME` shows more about one of them.",
+            )),
         "file-upload" => g.subcommand(
             Command::new("upload")
                 .about("Upload a whole file in parts and print its upload session ID")
@@ -155,6 +159,7 @@ fn extra(group: &str, g: Command) -> Command {
                 .arg(chunk_arg()),
         ),
         "content" => g.subcommand(unused_content()),
+        "job" => g.subcommand(failed_jobs()),
         "datasource" => g.subcommands(data_service()),
         "metadata" => g.subcommands(metadata_api()),
         _ => g,
@@ -195,6 +200,39 @@ fn unused_content() -> Command {
                 .value_name("NAME")
                 .action(ArgAction::Append)
                 .help("Only items directly in the project with this name; repeatable"),
+        )
+}
+
+fn failed_jobs() -> Command {
+    Command::new("failures")
+        .about("List the jobs that failed lately, with the item and the reason")
+        .long_about(
+            "List the jobs that failed lately, with the item and the reason, the latest first.\n\nThis reads the list of failed jobs \
+             and then the details of each one, because the list has no reasons. `id` is the LUID of the item, such as a workbook, \
+             and `jobId` the one for `bictl job get`. Only administrators can do this.\n\nJWT scope: tableau:jobs:read",
+        )
+        .arg(
+            Arg::new("since")
+                .long("since")
+                .value_name("AGE|TIME")
+                .default_value("24h")
+                .help("Jobs created in this time, such as 90m, 24h, 7d or 2w, or since a time in UTC such as 2026-01-31"),
+        )
+        .arg(
+            Arg::new("type")
+                .long("type")
+                .value_name("TYPE")
+                .action(ArgAction::Append)
+                .value_delimiter(',')
+                .help("Only this type of job, for example refresh_extracts or run_flow; repeatable"),
+        )
+        .arg(
+            Arg::new("limit")
+                .long("limit")
+                .value_name("N")
+                .default_value("100")
+                .value_parser(value_parser!(u32).range(1..))
+                .help("Show at most this many jobs; each one takes a request"),
         )
 }
 
@@ -430,6 +468,15 @@ pub fn operation(op: &Operation) -> Command {
                 .long("wait")
                 .action(ArgAction::SetTrue)
                 .help("Wait until the job has finished; fails if the job fails")
+                .help_heading("Request options"),
+        );
+        c = c.arg(
+            Arg::new("wait-timeout")
+                .long("wait-timeout")
+                .value_name("SECONDS")
+                .requires("wait")
+                .value_parser(value_parser!(u64).range(1..))
+                .help("Stop waiting after this time and fail; the job goes on [default: no limit]")
                 .help_heading("Request options"),
         );
     }

@@ -6,10 +6,10 @@ use crate::{
     http::encode,
     output, query,
     session::{Context, Output},
+    time::{day, today},
 };
 use clap::ArgMatches;
 use serde_json::{json, Value};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 const SOURCE: &str = "Site Content";
 const PROJECT: &str = "Admin Insights";
@@ -34,8 +34,7 @@ pub fn stale(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     for p in projects.iter().filter(|p| !rows.iter().any(|r| r["project"] == ***p)) {
         eprintln!("warning: {SOURCE} has none of these items in a project with the name {p}");
     }
-    let today = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400) as i64;
-    let (list, unknown) = report(rows, today, days.into());
+    let (list, unknown) = report(rows, today(), days.into());
     if unknown > 0 {
         eprintln!("warning: {unknown} items are left out because {SOURCE} has no readable date for them");
     }
@@ -151,38 +150,9 @@ fn report(rows: &[Value], today: i64, days: i64) -> (Vec<Value>, usize) {
     (list.into_iter().map(|x| x.2).collect(), unknown)
 }
 
-/// Days since 1970 of a text that starts with a date such as 2026-01-31.
-fn day(s: &str) -> Option<i64> {
-    let s = s.get(..10).filter(|s| query::is_date(s))?;
-    let part = |from: usize, to: usize| s[from..to].parse::<i64>().ok();
-    let (y, m, d) = (part(0, 4)?, part(5, 7)?, part(8, 10)?);
-    if !(1..=12).contains(&m) || !(1..=31).contains(&d) {
-        return None;
-    }
-    // Years that start in March have the leap day at their end.
-    let (y, m) = if m > 2 { (y, m - 3) } else { (y - 1, m + 9) };
-    Some(365 * y + y / 4 - y / 100 + y / 400 + (153 * m + 2) / 5 + d - 1 - 719_468)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn counts_days() {
-        for (text, days) in [
-            ("1970-01-01", 0),
-            ("2000-02-29", 11_016),
-            ("2000-03-01T23:59:59Z", 11_017),
-            ("2026-12-23 08:00:00", 20_810),
-            ("2100-03-01", 47_541),
-        ] {
-            assert_eq!(day(text), Some(days), "{text}");
-        }
-        for text in ["", "23.12.2026", "2026-13-01", "2026-12", "지난주 월요일"] {
-            assert_eq!(day(text), None, "{text}");
-        }
-    }
 
     #[test]
     fn reports_the_longest_unused_first() {

@@ -6,6 +6,7 @@ mod complete;
 mod error;
 mod exec;
 mod http;
+mod jobs;
 mod metadata;
 mod names;
 mod output;
@@ -14,6 +15,7 @@ mod redact;
 mod session;
 mod stale;
 mod store;
+mod time;
 mod xml;
 
 use catalog::Catalog;
@@ -55,9 +57,11 @@ fn run(catalog: &Catalog, matches: &clap::ArgMatches) -> Result<()> {
     let ctx = &mut Context::new(catalog, m);
     match (group, name) {
         ("auth", "status") => return auth::status(ctx),
+        ("auth", "list") => return auth::list(ctx),
         ("auth", "logout") => return auth::logout(ctx, m),
         ("file-upload", "upload") => return exec::upload_command(ctx, m),
         ("content", "stale") => return stale::stale(ctx, m),
+        ("job", "failures") => return jobs::failures(ctx, m),
         ("datasource", "fields") => return query::fields(ctx, m),
         ("datasource", "query") => return query::query(ctx, m),
         ("metadata", "query") => return metadata::query(ctx, m),

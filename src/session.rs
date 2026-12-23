@@ -5,19 +5,14 @@ use crate::{
     catalog::{Catalog, Format as BodyFormat},
     error::{Error, Result},
     http::{Client, Payload, Request, Response, TOKEN_HEADER},
-    store, xml,
+    store,
+    time::now,
+    xml,
 };
 use clap::{parser::ValueSource, ArgMatches};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    hash::Hasher,
-    io::Write,
-    path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::{collections::BTreeMap, fs::File, hash::Hasher, io::Write, path::PathBuf};
 
 /// `serverinfo` answers on every version since 2.4 and needs no sign-in.
 const BOOTSTRAP_VERSION: &str = "2.4";
@@ -495,7 +490,7 @@ impl<'a> Context<'a> {
                 None => c.profiles.remove(&self.slot),
             };
             let old = now().saturating_sub(FORGET_AFTER);
-            c.profiles.retain(|name, s| s.opened > old || !name.starts_with(&slot_prefix(&s.login, &s.server)));
+            c.profiles.retain(|name, s| s.opened > old || !s.is_from_environment(name));
             save(&c)
         });
         if let Err(e) = result {
@@ -543,6 +538,11 @@ impl Target {
 }
 
 impl Session {
+    /// Whether credentials from the environment opened the session with this name.
+    pub fn is_from_environment(&self, name: &str) -> bool {
+        name.starts_with(&slot_prefix(&self.login, &self.server))
+    }
+
     fn adopt(&mut self, v: &Value) -> Result<()> {
         self.token = text(v, "/credentials/token");
         self.site_id = text(v, "/credentials/site/id");
@@ -640,10 +640,6 @@ pub fn login_label(c: &Credentials) -> String {
 /// How the names of sessions start that were opened with credentials from the environment. The site follows.
 fn slot_prefix(login: &str, server: &str) -> String {
     format!("env {login} {server} ")
-}
-
-fn now() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 pub fn config_path() -> Result<PathBuf> {

@@ -52,15 +52,18 @@ bictl workbook download LUID --include-extract=false -O Sales.twbx
 
 ```sh
 bictl workbook refresh LUID --wait
+bictl workbook refresh LUID --wait --wait-timeout 600
 bictl datasource refresh LUID --incremental --wait
-bictl job list --filter status:eq:Failed --all -o csv --columns id,jobType,createdAt,endedAt
+bictl job failures -o csv --columns name,type,id,endedAt,reason
+bictl job failures --since 7d --type refresh_extracts -o csv -O failures.csv
 bictl job list --filter "jobType:eq:refresh_extracts,createdAt:gt:2026-01-31T00:00:00Z" --all
 bictl job get LUID
 bictl task list-extract-refreshes
 bictl task run-extract-refresh LUID --wait
 ```
 
-`job get` has the reason of a failure in its notes. Times are in UTC.
+`job failures` lists what failed in the last 24 hours, or in the time of `--since`, with the item and the reason. An empty `reason`
+means that the server gave none. In `job get`, the reason is in the notes. Times are in UTC.
 
 ## Permissions
 

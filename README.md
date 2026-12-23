@@ -63,8 +63,8 @@ bictl auth login --server https://10ax.online.tableau.com --site mysite --pat-na
 
 The command asks for the token secret. `--username` and `--jwt` (connected apps, or `--uat` for unified access tokens)
 work too. The session token is saved in `%APPDATA%\bictl\sessions.json` or `~/.config/bictl/sessions.json`; passwords and
-secrets are never written to this file. `--profile NAME` keeps several sign-ins side by side. When you sign in again, you can
-leave out `--server` and `--site` to use the saved ones.
+secrets are never written to this file. `--profile NAME` keeps several sign-ins side by side, and `bictl auth list` shows them.
+When you sign in again, you can leave out `--server` and `--site` to use the saved ones.
 
 A session ends after 2 hours on Tableau Cloud and by default after 4 hours on Tableau Server. Add `--remember` to stay
 signed in: the token secret is then kept in the credential store of the operating system, and `bictl` signs in again when the
@@ -121,7 +121,8 @@ bictl workbook publish --help
 
 Things that work everywhere:
 
-- **Output** is JSON. `-o table`, `-o csv` and `-o raw` change it, `-O FILE` writes it to a file.
+- **Output** is JSON. `-o table`, `-o csv` and `-o raw` change it, `-O FILE` writes it to a file. `--columns id,project.name`
+  leaves out everything else.
 - **`--dry-run`** shows the request without sending it. Tokens, passwords, client secrets, private keys and keychains are
   masked, also in `--set` and `--body`.
 - **`--read-only`** refuses every command that may change something before it is sent. Set `BICTL_READ_ONLY=1` to have it on
@@ -130,8 +131,11 @@ Things that work everywhere:
 - **Names instead of LUIDs:** where `--help` says `NAME|LUID` or "name or LUID", the exact name also works, for example
   `bictl workbook refresh 'Monthly Sales'`. If several items have the name, the command stops and lists them. This works for
   workbooks, data sources, views, custom views, flows, projects, users, groups and group sets.
-- **`--all`** fetches every page of a list.
-- **`--wait`** waits for the job a command starts and fails if the job fails.
+- **Paths** tell items of the same name apart: `'Finance/Monthly Sales'` for a workbook, data source, flow or project in a
+  project, `'Monthly Sales/Overview'` for a view in a workbook, and `'Overview/My filters'` for a custom view of a view. A path
+  can start further up: `'Finance/EMEA/Monthly Sales/Overview'`.
+- **`--all`** fetches every page of a list. Without it, a warning says when there are more items.
+- **`--wait`** waits for the job a command starts and fails if the job fails. `--wait-timeout SECONDS` limits the time.
 - **Commands that delete or replace something** ask first. Scripts need `--yes`.
 - **Large files** are uploaded in parts automatically.
 - **Structured options** take `key=value,key=value` or a JSON object, and can be repeated:
@@ -150,6 +154,20 @@ If the server limits requests, commands that only read wait and try again for up
 are never repeated.
 
 Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage or refused by `--read-only`, 3 not signed in.
+
+### Failed jobs
+
+`job failures` lists the refreshes, flow runs and other jobs that failed lately, with the item and the reason:
+
+```sh
+bictl job failures -o table
+bictl job failures --since 7d --type refresh_extracts,run_flow -o csv -O failures.csv
+```
+
+- `--since` takes an age (`90m`, `24h`, `7d`, `2w`) or a time in UTC (`2026-01-31`, `2026-01-31T08:00:00Z`).
+- `id` is the LUID of the item and `jobId` the one for `bictl job get`.
+- The reasons need a request for each job, so `--limit` shows the latest 100 unless you change it. Only administrators can do
+  this.
 
 ### Data of a data source
 

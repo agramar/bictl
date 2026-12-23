@@ -23,6 +23,7 @@ pub fn value(g: &Globals, v: &Value) -> Result<()> {
     let text = match (g.output, v) {
         (_, Value::Null) => return Ok(()),
         (_, Value::String(s)) => s.clone(),
+        (Output::Json, v) if !g.columns.is_empty() => serde_json::to_string_pretty(&select(v.clone(), &g.columns))?,
         (Output::Json | Output::Raw, v) => serde_json::to_string_pretty(v)?,
         (Output::Table, v) => table(v, &g.columns),
         (Output::Csv, v) => csv(v, &g.columns),
@@ -48,33 +49,73 @@ fn records(v: &Value) -> Vec<Row> {
     if v.as_object().is_some_and(|o| o.contains_key("pagination") && o.iter().all(|(k, x)| k == "pagination" || is_empty(x))) {
         return Vec::new();
     }
-    let mut v = v;
-    while let Value::Object(o) = v {
-        let mut inner = o.iter().filter(|(k, _)| *k != "pagination").map(|(_, x)| x);
-        match (inner.next(), inner.next()) {
-            (Some(only @ Value::Object(_)), None) => v = only,
-            _ => break,
-        }
-    }
-    vec![row(v)]
+    let record = record_at(v).iter().try_fold(v, |v, k| v.get(k));
+    vec![row(record.unwrap_or(v))]
 }
 
-/// The list of a list response; a list nested in a single record is part of that record.
 fn main_list(v: &Value) -> Option<&Vec<Value>> {
-    match v {
-        Value::Array(a) => Some(a),
-        Value::Object(o) => {
-            if let Some(a) = o.values().find_map(|x| x.as_array().filter(|a| a.iter().all(Value::is_object) && !a.is_empty())) {
-                return (!o.contains_key("id")).then_some(a);
-            }
-            let mut inner = o.iter().filter(|(k, _)| *k != "pagination").map(|(_, x)| x);
-            match (inner.next(), inner.next()) {
-                (Some(only), None) => main_list(only),
-                _ => None,
-            }
-        }
-        _ => None,
+    list_at(v)?.iter().try_fold(v, |v, k| v.get(k))?.as_array()
+}
+
+/// The keys that lead to the list of a list response; a list nested in a single record is part of that record.
+fn list_at(v: &Value) -> Option<Vec<String>> {
+    let Value::Object(o) = v else { return v.is_array().then(Vec::new) };
+    let is_list = |x: &Value| x.as_array().is_some_and(|a| a.iter().all(Value::is_object) && !a.is_empty());
+    if let Some((k, _)) = o.iter().find(|(_, x)| is_list(x)) {
+        return (!o.contains_key("id")).then(|| vec![k.clone()]);
     }
+    let (k, only) = single(o)?;
+    Some([vec![k.clone()], list_at(only)?].concat())
+}
+
+/// The keys that lead to the single object of a response.
+fn record_at(v: &Value) -> Vec<String> {
+    match v.as_object().and_then(single) {
+        Some((k, only @ Value::Object(_))) => [vec![k.clone()], record_at(only)].concat(),
+        _ => Vec::new(),
+    }
+}
+
+/// The only entry besides the pagination.
+fn single(o: &Map<String, Value>) -> Option<(&String, &Value)> {
+    let mut inner = o.iter().filter(|(k, _)| *k != "pagination");
+    inner.next().filter(|_| inner.next().is_none())
+}
+
+/// The same document, but its records have only these columns.
+fn select(mut v: Value, wanted: &[String]) -> Value {
+    let keys = list_at(&v).unwrap_or_else(|| record_at(&v));
+    match keys.iter().try_fold(&mut v, |v, k| v.get_mut(k)) {
+        Some(Value::Array(list)) => list.iter_mut().for_each(|x| *x = pick(x, wanted)),
+        Some(record) => *record = pick(record, wanted),
+        None => {}
+    }
+    v
+}
+
+fn pick(record: &Value, wanted: &[String]) -> Value {
+    let Value::Object(o) = record else { return record.clone() };
+    let mut out = Map::new();
+    for (keys, v) in wanted.iter().filter_map(|c| locate(o, c)) {
+        let (last, parents) = keys.split_last().expect("a column has a name");
+        let inner =
+            parents.iter().try_fold(&mut out, |o, k| o.entry(k.to_string()).or_insert_with(|| Map::new().into()).as_object_mut());
+        if let Some(inner) = inner {
+            inner.insert(last.to_string(), v.clone());
+        }
+    }
+    out.into()
+}
+
+/// Finds a column such as `project.name`. A key may contain a dot itself.
+fn locate<'a>(o: &'a Map<String, Value>, column: &'a str) -> Option<(Vec<&'a str>, &'a Value)> {
+    if let Some(v) = o.get(column) {
+        return Some((vec![column], v));
+    }
+    column.match_indices('.').find_map(|(i, _)| {
+        let (keys, v) = locate(o.get(&column[..i])?.as_object()?, &column[i + 1..])?;
+        Some(([vec![&column[..i]], keys].concat(), v))
+    })
 }
 
 fn is_empty(v: &Value) -> bool {
@@ -263,6 +304,22 @@ mod tests {
     fn csv_keeps_rows_without_a_value() {
         assert_eq!(csv(&list(), &["showTabs".into()]), "showTabs\n\"\"\ntrue\n");
         assert_eq!(csv(&json!([{ "a": "x" }, {}, {}]), &["a".into()]), "a\nx\n\"\"\n\"\"\n");
+    }
+
+    #[test]
+    fn json_keeps_its_shape_with_fewer_columns() {
+        let columns = |c: &[&str]| c.iter().map(|c| c.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            select(list(), &columns(&["id", "project.id", "project.name", "nothing"])),
+            json!({ "pagination": { "pageNumber": 1 }, "workbooks": { "workbook": [{ "id": "1", "project": { "id": "p" } }, { "id": "2" }] } })
+        );
+        let one = json!({ "workbook": { "id": "1", "name": "n", "views": { "view": [{ "id": "v" }] } } });
+        assert_eq!(select(one.clone(), &columns(&["name"])), json!({ "workbook": { "name": "n" } }));
+        assert_eq!(select(one, &columns(&["views.view"])), json!({ "workbook": { "views": { "view": [{ "id": "v" }] } } }));
+        let rows = json!([{ "Order.Date": 1, "Sales": { "a.b": 2, "c": 3 } }]);
+        assert_eq!(select(rows, &columns(&["Order.Date", "Sales.a.b"])), json!([{ "Order.Date": 1, "Sales": { "a.b": 2 } }]));
+        let none = json!({ "workbooks": { "workbook": [] } });
+        assert_eq!(select(none.clone(), &columns(&["id"])), none);
     }
 
     #[test]

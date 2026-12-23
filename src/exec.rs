@@ -17,7 +17,7 @@ use std::{
     fs::{File, OpenOptions, Permissions},
     io::{IsTerminal, Read, Write},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// The largest file Tableau accepts in a single publish request.
@@ -124,7 +124,7 @@ pub fn run(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
     if flag(m, "wait") {
         let mut res = res;
         let v = parse(&mut res)?;
-        return wait(ctx, v);
+        return wait(ctx, v, m.get_one::<u64>("wait-timeout").copied());
     }
     finish(ctx, op, &plan, res)
 }
@@ -524,6 +524,31 @@ impl Context<'_> {
     }
 }
 
+/// Every item of a list with pages. `path` may have a query, and `list` is the JSON pointer to the items.
+pub fn site_list(ctx: &mut Context, path: &str, list: &str) -> Result<Vec<Value>> {
+    let start = if path.contains('?') { '&' } else { '?' };
+    let mut found = Vec::new();
+    for page in 1.. {
+        let mut v = ctx.site_request("GET", &format!("{path}{start}pageSize=1000&pageNumber={page}"), None)?;
+        if let Some(Value::Array(items)) = v.pointer_mut(list) {
+            found.append(items);
+        }
+        if next_page("pageNumber", page, &v).is_none() {
+            break;
+        }
+    }
+    Ok(found)
+}
+
+/// Shows a request to one of the XML methods of the site for `--dry-run`.
+pub fn show_get(ctx: &mut Context, path: &str) -> Result<()> {
+    let s = ctx.session()?;
+    let url = format!("{}/api/{}/sites/{}/{path}", s.server, s.api_version, encode(&s.site_id));
+    let headers = vec![("Accept".into(), "application/xml".into()), (TOKEN_HEADER.into(), s.token)];
+    let req = Request { method: "GET".into(), url, headers, body: None };
+    output::write(&ctx.g, (notes(ctx) + &show_request(&req, "", true)).as_bytes())
+}
+
 /// The text of the answer to a JSON request that only reads, or `None` if `--dry-run` showed the request instead.
 pub fn post_json(ctx: &mut Context, path: &str, body: &Value) -> Result<Option<String>> {
     let body = body.to_string();
@@ -621,7 +646,13 @@ fn finish(ctx: &Context, op: &Operation, plan: &Plan, mut res: Response) -> Resu
     if ctx.g.output == Output::Raw {
         return output::write(&ctx.g, body.as_bytes());
     }
-    output::value(&ctx.g, &decode(&body)?)
+    let v = decode(&body)?;
+    let key = op.paging_key().unwrap_or("pageNumber");
+    // Somebody who asks for a certain page knows that there are others.
+    if op.reads && !plan.query.iter().any(|(k, _)| k == key) {
+        warn_if_cut(key, op.paging_key().is_some(), &v);
+    }
+    output::value(&ctx.g, &v)
 }
 
 /// Saves a download under the name the server gave it, or under `--out-file`.
@@ -702,6 +733,41 @@ fn replace(path: &Path, permissions: Permissions, res: &mut Response) -> Result<
     result
 }
 
+/// The value of the parameter `key` for the page after this one, if there is one.
+fn next_page(key: &str, page: u64, v: &Value) -> Option<String> {
+    match key {
+        "page_token" => v["next_page_token"].as_str().filter(|t| !t.is_empty()).map(String::from),
+        "page" => {
+            let index = number(v, "/pageIndex").unwrap_or(page - 1);
+            v["next"].as_str().filter(|t| !t.is_empty()).map(|_| (index + 1).to_string())
+        }
+        _ => {
+            let more = match (number(v, "/pagination/pageSize"), number(v, "/pagination/totalAvailable")) {
+                (Some(size), Some(total)) => size > 0 && page * size < total,
+                _ => v["moreItems"] == true,
+            };
+            more.then(|| (page + 1).to_string())
+        }
+    }
+}
+
+/// JSON answers of the server have numbers as text.
+fn number(v: &Value, pointer: &str) -> Option<u64> {
+    let n = v.pointer(pointer)?;
+    n.as_u64().or_else(|| n.as_str()?.parse().ok())
+}
+
+/// Says that a list goes on after its first page, which tables and CSV do not show. `key` is the parameter that selects a page.
+fn warn_if_cut(key: &str, all: bool, v: &Value) {
+    let Some(next) = next_page(key, 1, v) else { return };
+    let what = match (number(v, "/pagination/pageSize"), number(v, "/pagination/totalAvailable")) {
+        (Some(size), Some(total)) => format!("only {size} of {total} items"),
+        _ => "only the first items".into(),
+    };
+    let how = if all { "--all for every page".into() } else { format!("--param {key}={next} for the next page") };
+    eprintln!("warning: these are {what}; use {how}");
+}
+
 fn fetch_all(ctx: &mut Context, plan: &mut Plan) -> Result<Value> {
     let key = plan.op.paging_key().unwrap_or_default().to_string();
     if key == "pageNumber" && plan.op.is_classic() && !plan.query.iter().any(|(k, _)| k == "pageSize") {
@@ -713,20 +779,7 @@ fn fetch_all(ctx: &mut Context, plan: &mut Plan) -> Result<Value> {
     loop {
         let mut res = ctx.call(plan.op.reads, &|s| plan.request(s))?;
         let v = parse(&mut res)?;
-        let number = |p: &str| v.pointer(p).and_then(|n| n.as_u64().or_else(|| n.as_str()?.parse().ok()));
-        let next = match key.as_str() {
-            "page_token" => v["next_page_token"].as_str().filter(|t| !t.is_empty()).map(String::from),
-            "page" => {
-                v["next"].as_str().filter(|t| !t.is_empty()).map(|_| (number("/pageIndex").unwrap_or(page - 1) + 1).to_string())
-            }
-            _ => {
-                let more = match (number("/pagination/pageSize"), number("/pagination/totalAvailable")) {
-                    (Some(size), Some(total)) => size > 0 && page * size < total,
-                    _ => v["moreItems"] == true,
-                };
-                more.then(|| (page + 1).to_string())
-            }
-        };
+        let next = next_page(&key, page, &v);
         if all.is_null() {
             all = v;
         } else {
@@ -755,14 +808,15 @@ fn fetch_all(ctx: &mut Context, plan: &mut Plan) -> Result<Value> {
     Ok(all)
 }
 
-/// Polls the job named in a response until it has finished.
-fn wait(ctx: &mut Context, response: Value) -> Result<()> {
+/// Polls the job named in a response until it has finished, or for `limit` seconds.
+fn wait(ctx: &mut Context, response: Value, limit: Option<u64>) -> Result<()> {
     let Some(id) = response.pointer("/job/id").and_then(Value::as_str) else {
         eprintln!("warning: the server did not start a job, so there is nothing to wait for");
         return output::value(&ctx.g, &response);
     };
     let path = format!("jobs/{}", encode(id));
     output::done(&format!("waiting for job {id}"));
+    let start = Instant::now();
     let mut pause = Duration::from_secs(1);
     loop {
         let v = ctx.site_request("GET", &path, None)?;
@@ -775,7 +829,15 @@ fn wait(ctx: &mut Context, response: Value) -> Result<()> {
                 Some(_) => Err(Error::Other(format!("job {id} failed"))),
             };
         }
-        std::thread::sleep(pause);
+        let left = limit.map(|l| Duration::from_secs(l).saturating_sub(start.elapsed()));
+        if left.is_some_and(|l| l.is_zero()) {
+            output::value(&ctx.g, &v)?;
+            return Err(Error::Other(format!(
+                "job {id} has not finished after {} s, and it goes on; `bictl job get {id} --wait` waits for it again",
+                limit.unwrap_or_default()
+            )));
+        }
+        std::thread::sleep(left.map_or(pause, |l| l.min(pause)));
         pause = (pause * 3 / 2).min(Duration::from_secs(30));
     }
 }
@@ -846,7 +908,11 @@ pub fn api(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
         res.reader().read_to_end(&mut data)?;
         return output::write(&ctx.g, &data);
     }
-    output::value(&ctx.g, &decode(&res.text()?)?)
+    let v = decode(&res.text()?)?;
+    if reads && !path.contains("pageNumber=") && !query.iter().any(|(k, _)| k == "pageNumber") {
+        warn_if_cut("pageNumber", false, &v);
+    }
+    output::value(&ctx.g, &v)
 }
 
 fn push_query(url: &mut String, query: &[(String, String)]) {
