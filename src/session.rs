@@ -1,0 +1,496 @@
+//! Global options, saved sign-ins and authentication.
+
+use crate::{
+    body::Builder,
+    catalog::{Catalog, Format as BodyFormat},
+    error::{Error, Result},
+    http::{Client, Payload, Request, Response, TOKEN_HEADER},
+    xml,
+};
+use clap::{parser::ValueSource, ArgMatches};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{collections::BTreeMap, hash::Hasher, io::Write, path::PathBuf};
+
+/// `serverinfo` answers on every version since 2.4 and needs no sign-in.
+const BOOTSTRAP_VERSION: &str = "2.4";
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Output {
+    Json,
+    Table,
+    Csv,
+    Raw,
+}
+
+pub struct Globals {
+    pub profile: String,
+    pub profile_chosen: bool,
+    pub server: Option<String>,
+    pub site: Option<String>,
+    pub site_id: Option<String>,
+    pub api_version: Option<String>,
+    pub token: Option<String>,
+    pub output: Output,
+    pub out_file: Option<String>,
+    pub columns: Vec<String>,
+    pub dry_run: bool,
+    pub yes: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Session {
+    pub server: String,
+    /// Content URL of the site; empty for the default site.
+    pub site: String,
+    pub api_version: String,
+    pub token: String,
+    pub site_id: String,
+    pub user_id: String,
+    /// Which credentials opened the session, without the secret.
+    pub login: String,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct Config {
+    #[serde(default)]
+    profiles: BTreeMap<String, Session>,
+}
+
+pub struct Context<'a> {
+    pub catalog: &'a Catalog,
+    pub client: Client,
+    pub g: Globals,
+    session: Option<Session>,
+    /// Name under which the session is saved.
+    slot: String,
+}
+
+/// Values for the fields of `auth login`, by flag name.
+pub type Credentials = Vec<(&'static str, String)>;
+
+impl Globals {
+    pub fn from(m: &ArgMatches) -> Self {
+        let text = |id: &str| m.get_one::<String>(id).cloned();
+        Globals {
+            profile: text("g:profile").unwrap_or_else(|| "default".into()),
+            profile_chosen: m.value_source("g:profile").is_some_and(|s| s != ValueSource::DefaultValue),
+            server: text("g:server").filter(|s| !s.is_empty()).map(|s| normalize(&s)),
+            site: text("g:site"),
+            site_id: text("g:site-id").filter(|s| !s.is_empty()),
+            api_version: text("g:api-version").filter(|s| !s.is_empty()),
+            token: text("g:token").filter(|s| !s.is_empty()),
+            output: match text("g:output").as_deref() {
+                Some("table") => Output::Table,
+                Some("csv") => Output::Csv,
+                Some("raw") => Output::Raw,
+                _ => Output::Json,
+            },
+            out_file: text("g:out-file"),
+            columns: m.get_many::<String>("g:columns").map(|v| v.cloned().collect()).unwrap_or_default(),
+            dry_run: m.get_flag("g:dry-run"),
+            yes: m.get_flag("g:yes"),
+        }
+    }
+}
+
+/// Accepts what people copy from the browser: `10ax.online.tableau.com/#/site/x/home`.
+pub fn normalize(server: &str) -> String {
+    let s = server.trim();
+    let s = s.split_once("/#").map_or(s, |(s, _)| s).trim_end_matches('/');
+    if s.contains("://") {
+        s.into()
+    } else {
+        format!("https://{s}")
+    }
+}
+
+impl<'a> Context<'a> {
+    pub fn new(catalog: &'a Catalog, m: &ArgMatches) -> Self {
+        let timeout = *m.get_one::<u64>("g:timeout").unwrap_or(&300);
+        let client = Client::new(timeout, m.get_flag("g:insecure"), m.get_flag("g:verbose"));
+        let g = Globals::from(m);
+        Context { catalog, client, slot: g.profile.clone(), g, session: None }
+    }
+
+    /// The session for this command: `--token`, then credentials in the environment, then the saved sign-in.
+    pub fn session(&mut self) -> Result<Session> {
+        if let Some(s) = &self.session {
+            return Ok(s.clone());
+        }
+        let s = self.open()?;
+        self.session = Some(s.clone());
+        Ok(s)
+    }
+
+    fn open(&mut self) -> Result<Session> {
+        let mut config = load()?;
+        let saved = config.profiles.remove(&self.g.profile);
+        if self.g.dry_run {
+            return Ok(self.placeholder(saved));
+        }
+        if let Some(token) = self.g.token.clone() {
+            let server = self.server(saved.as_ref())?;
+            let api_version = self.version(&server)?;
+            let mut s = Session { server, token, api_version, login: "token".into(), ..Session::default() };
+            match &self.g.site_id {
+                Some(id) => s.site_id = id.clone(),
+                None => {
+                    let v = self.exchange(
+                        "GET",
+                        format!("{}/api/{}/sessions/current", s.server, s.api_version),
+                        Some(&s.token),
+                        None,
+                    )?;
+                    s.site_id = text(&v, "/session/site/id");
+                    s.site = text(&v, "/session/site/contentUrl");
+                    s.user_id = text(&v, "/session/user/id");
+                }
+            }
+            return Ok(s);
+        }
+        if let Some(c) = self.environment() {
+            let server = self.server(saved.as_ref())?;
+            let site = match (&self.g.site, &saved) {
+                (Some(s), _) => s.clone(),
+                (None, Some(p)) if p.server == server => p.site.clone(),
+                _ => String::new(),
+            };
+            // Kept apart from the profiles, so that a script never replaces an interactive sign-in.
+            self.slot = format!("env {} {server} {site}", login_label(&c));
+            return match config.profiles.remove(&self.slot) {
+                Some(s) => Ok(self.with_version(s)),
+                None => self.sign_in(&server, &site, &c),
+            };
+        }
+        let Some(s) = saved else {
+            return Err(Error::Auth("not signed in; run `bictl auth login --server URL --site SITE`".into()));
+        };
+        let same = |wanted: &Option<String>, have: &str| wanted.as_ref().is_none_or(|w| w == have);
+        if !same(&self.g.server, &s.server) || !same(&self.g.site, &s.site) {
+            return Err(Error::Auth(format!(
+                "profile '{}' is signed in to {} (site '{}'), not to the server or site you asked for; run `bictl auth login`",
+                self.g.profile, s.server, s.site
+            )));
+        }
+        Ok(self.with_version(s))
+    }
+
+    /// Credentials from the environment, unless a profile was chosen explicitly.
+    fn environment(&self) -> Option<Credentials> {
+        env_credentials().filter(|_| !self.g.profile_chosen)
+    }
+
+    fn with_version(&self, s: Session) -> Session {
+        Session { api_version: self.g.api_version.clone().unwrap_or(s.api_version), ..s }
+    }
+
+    /// `--dry-run` never contacts the server, so unknown values are shown as names.
+    fn placeholder(&self, saved: Option<Session>) -> Session {
+        let s = saved.unwrap_or_default();
+        let or = |v: Option<&String>, old: String, name: &str| match v {
+            Some(v) => v.clone(),
+            None if old.is_empty() => name.into(),
+            None => old,
+        };
+        Session {
+            server: or(self.g.server.as_ref(), s.server, "https://SERVER"),
+            api_version: or(self.g.api_version.as_ref(), s.api_version, &self.catalog.api_version),
+            site_id: or(self.g.site_id.as_ref(), s.site_id, "SITE-ID"),
+            user_id: or(None, s.user_id, "USER-ID"),
+            site: self.g.site.clone().unwrap_or(s.site),
+            token: "***".into(),
+            login: s.login,
+        }
+    }
+
+    /// The server for requests that work without a sign-in.
+    pub fn server_only(&self) -> Result<Session> {
+        let saved = load()?.profiles.remove(&self.g.profile);
+        if self.g.dry_run {
+            return Ok(self.placeholder(saved));
+        }
+        let server = self.server(saved.as_ref())?;
+        let api_version = self.g.api_version.clone().unwrap_or_else(|| BOOTSTRAP_VERSION.into());
+        Ok(Session { server, api_version, ..Session::default() })
+    }
+
+    fn server(&self, saved: Option<&Session>) -> Result<String> {
+        self.g
+            .server
+            .clone()
+            .or_else(|| saved.map(|s| s.server.clone()))
+            .ok_or_else(|| Error::Usage("name the server with --server or TABLEAU_SERVER".into()))
+    }
+
+    fn version(&self, server: &str) -> Result<String> {
+        if let Some(v) = &self.g.api_version {
+            return Ok(v.clone());
+        }
+        let url = format!("{server}/api/{BOOTSTRAP_VERSION}/serverinfo");
+        let v = self.exchange("GET", url, None, None)?;
+        match text(&v, "/serverInfo/restApiVersion") {
+            v if v.is_empty() => Err(Error::Other(format!("{server} did not report its API version; pass --api-version"))),
+            v => Ok(v),
+        }
+    }
+
+    pub fn sign_in(&mut self, server: &str, site: &str, credentials: &Credentials) -> Result<Session> {
+        let mut s = Session {
+            server: server.into(),
+            site: site.into(),
+            api_version: self.version(server)?,
+            login: login_label(credentials),
+            ..Session::default()
+        };
+        let body = self.sign_in_body(site, credentials, false)?;
+        let v = self.exchange("POST", format!("{server}/api/{}/auth/signin", s.api_version), None, Some(body))?;
+        s.adopt(&v)?;
+        self.store(Some(s.clone()));
+        Ok(s)
+    }
+
+    pub fn sign_in_body(&self, site: &str, credentials: &Credentials, redact: bool) -> Result<String> {
+        let op = self.catalog.find("auth", "login").expect("the catalog has auth login");
+        let mut b = Builder::new(BodyFormat::Xml);
+        for f in op.body.iter().flat_map(|b| &b.fields) {
+            let given = credentials.iter().find(|(k, _)| *k == f.flag).map(|(_, v)| v.as_str());
+            match given {
+                _ if f.flag == "content-url" => b.scalar(f, site)?,
+                Some(_) if redact && (f.secret || f.flag == "jwt") => b.scalar(f, "***")?,
+                Some(v) => b.scalar(f, v)?,
+                None => {}
+            }
+        }
+        Ok(b.finish())
+    }
+
+    pub fn switch_site(&mut self, site: &str) -> Result<Session> {
+        let mut s = self.session()?;
+        let body = format!("<tsRequest><site contentUrl=\"{}\"/></tsRequest>", crate::body::escape(site));
+        let url = format!("{}/api/{}/auth/switchSite", s.server, s.api_version);
+        let v = self.exchange("POST", url, Some(&s.token), Some(body))?;
+        s.adopt(&v)?;
+        self.store(Some(s.clone()));
+        Ok(s)
+    }
+
+    /// Opens a new session after the server rejected the token; only possible with credentials in the environment.
+    pub fn renew(&mut self) -> Result<Option<Session>> {
+        if self.g.token.is_some() {
+            return Ok(None);
+        }
+        let (Some(c), Some(old)) = (self.environment(), self.session.clone()) else { return Ok(None) };
+        self.sign_in(&old.server, &old.site, &c).map(Some)
+    }
+
+    /// Remembers a session (or forgets it). Failing to write the file is not fatal: the command itself worked.
+    pub fn store(&mut self, session: Option<Session>) {
+        let result = load().and_then(|mut c| {
+            match &session {
+                Some(s) => c.profiles.insert(self.slot.clone(), s.clone()),
+                None => c.profiles.remove(&self.slot),
+            };
+            save(&c)
+        });
+        if let Err(e) = result {
+            eprintln!("warning: could not save the session: {e}");
+        }
+        self.session = session;
+    }
+
+    /// Every saved session by name, including those opened with credentials from the environment.
+    pub fn every_session(&self) -> Result<Vec<(String, Session)>> {
+        Ok(load()?.profiles.into_iter().collect())
+    }
+
+    pub fn forget(&mut self, name: &str) {
+        self.slot = name.into();
+        self.store(None);
+    }
+
+    /// The saved sign-in of the current profile.
+    pub fn saved(&self) -> Result<Option<Session>> {
+        Ok(load()?.profiles.remove(&self.g.profile))
+    }
+
+    /// A small XML request outside the catalog flow.
+    pub fn exchange(&self, method: &str, url: String, token: Option<&str>, body: Option<String>) -> Result<Value> {
+        let mut headers = vec![("Accept".to_string(), "application/xml".to_string())];
+        if let Some(t) = token {
+            headers.push((TOKEN_HEADER.into(), t.into()));
+        }
+        let body = body.map(|b| Payload { content_type: "application/xml".into(), data: b.into_bytes() });
+        let mut res = self.client.send(Request { method: method.into(), url, headers, body })?;
+        parse(&mut res)
+    }
+}
+
+impl Session {
+    fn adopt(&mut self, v: &Value) -> Result<()> {
+        self.token = text(v, "/credentials/token");
+        self.site_id = text(v, "/credentials/site/id");
+        self.site = text(v, "/credentials/site/contentUrl");
+        self.user_id = text(v, "/credentials/user/id");
+        if self.token.is_empty() || self.site_id.is_empty() {
+            return Err(Error::Other("the server accepted the sign-in but sent no credentials".into()));
+        }
+        Ok(())
+    }
+}
+
+fn text(v: &Value, pointer: &str) -> String {
+    match v.pointer(pointer) {
+        Some(Value::String(s)) => s.clone(),
+        Some(v @ (Value::Number(_) | Value::Bool(_))) => v.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Reads a structured response, turning HTTP errors into [`Error::Api`].
+pub fn parse(res: &mut Response) -> Result<Value> {
+    let status = res.status;
+    let body = res.text()?;
+    if status >= 300 {
+        return Err(api_error(status, &body));
+    }
+    decode(&body)
+}
+
+/// XML or JSON to JSON; anything else is returned as a string.
+pub fn decode(body: &str) -> Result<Value> {
+    let t = body.trim_start_matches('\u{feff}').trim();
+    if t.is_empty() {
+        Ok(Value::Null)
+    } else if t.starts_with('<') {
+        xml::to_json(t)
+    } else {
+        Ok(serde_json::from_str(t).unwrap_or_else(|_| body.into()))
+    }
+}
+
+pub fn api_error(status: u16, body: &str) -> Error {
+    let v = decode(body).unwrap_or_else(|_| Value::Null);
+    let e = v.get("error").or_else(|| v.pointer("/errors/0")).filter(|e| e.is_object()).unwrap_or(&v);
+    let pick = |names: &[&str]| names.iter().map(|n| text(e, &format!("/{n}"))).find(|s| !s.is_empty()).unwrap_or_default();
+    let code = pick(&["code", "errorCode", "error_code"]);
+    let mut summary = pick(&["summary", "message", "errorMessage", "title"]);
+    let mut detail = pick(&["detail", "details", "description"]);
+    if summary.is_empty() && detail.is_empty() {
+        let page = body.trim_start().to_ascii_lowercase();
+        if page.starts_with("<!doctype") || page.starts_with("<html") {
+            summary = "the server sent an HTML page instead of an API response".into();
+        } else {
+            detail = body.trim().chars().take(500).collect();
+        }
+    }
+    if status == 401 {
+        let hint = "sign in again with `bictl auth login`";
+        detail = if detail.is_empty() { hint.into() } else { format!("{} - {hint}", detail.trim_end_matches('.')) };
+    }
+    Error::Api { status, code, summary, detail }
+}
+
+pub fn env_credentials() -> Option<Credentials> {
+    let var = |n: &str| std::env::var(n).ok().filter(|v| !v.is_empty());
+    if let (Some(n), Some(s)) = (var("TABLEAU_PAT_NAME"), var("TABLEAU_PAT_SECRET")) {
+        return Some(vec![("pat-name", n), ("pat-secret", s)]);
+    }
+    if let Some(j) = var("TABLEAU_JWT") {
+        // Unified access tokens need a flag of their own; the token does not tell them apart.
+        return Some([("jwt", j)].into_iter().chain(var("TABLEAU_UAT").map(|u| ("uat", u))).collect());
+    }
+    Some(vec![("username", var("TABLEAU_USERNAME")?), ("password", var("TABLEAU_PASSWORD")?)])
+}
+
+/// Identifies credentials so that a saved session is not reused for somebody else.
+fn login_label(c: &Credentials) -> String {
+    let get = |k: &str| c.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
+    let who = get("impersonate-user-id").map_or(String::new(), |u| format!(" as {u}"));
+    if let Some(n) = get("pat-name") {
+        format!("pat:{n}{who}")
+    } else if let Some(n) = get("username") {
+        format!("user:{n}{who}")
+    } else {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        h.write(get("jwt").unwrap_or_default().as_bytes());
+        format!("jwt:{:016x}{who}", h.finish())
+    }
+}
+
+pub fn config_path() -> Result<PathBuf> {
+    let var = |n: &str| std::env::var_os(n).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = var("TABLEAU_CONFIG_DIR")
+        .or_else(|| if cfg!(windows) { var("APPDATA") } else { var("XDG_CONFIG_HOME") }.map(|d| d.join("bictl")))
+        .or_else(|| var("HOME").map(|d| d.join(".config").join("bictl")))
+        .ok_or_else(|| Error::Other("no configuration directory; set TABLEAU_CONFIG_DIR".into()))?;
+    Ok(dir.join("sessions.json"))
+}
+
+fn load() -> Result<Config> {
+    let path = config_path()?;
+    match std::fs::read_to_string(&path) {
+        Ok(s) => serde_json::from_str(&s)
+            .map_err(|e| Error::Other(format!("{} is damaged ({e}); delete it and sign in again", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Config::default()),
+        Err(e) => Err(Error::Other(format!("{}: {e}", path.display()))),
+    }
+}
+
+fn save(c: &Config) -> Result<()> {
+    let path = config_path()?;
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Written next to the target and renamed, so that parallel commands never see half a file.
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(&temp)?.write_all(serde_json::to_string_pretty(c)?.as_bytes())?;
+    std::fs::rename(&temp, &path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&temp);
+    })?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_servers() {
+        assert_eq!(normalize("https://10ax.online.tableau.com/#/site/x/home"), "https://10ax.online.tableau.com");
+        assert_eq!(normalize("tableau.example.com/"), "https://tableau.example.com");
+        assert_eq!(normalize("http://localhost:8000"), "http://localhost:8000");
+    }
+
+    #[test]
+    fn reads_errors_in_every_shape() {
+        let show = |s, b| api_error(s, b).to_string();
+        assert_eq!(
+            show(
+                404,
+                r#"<tsResponse><error code="404006"><summary>Resource Not Found</summary><detail>Workbook</detail></error></tsResponse>"#
+            ),
+            "Resource Not Found: Workbook (HTTP 404, code 404006)"
+        );
+        assert_eq!(show(400, r#"{"error":{"code":"400000","summary":"Bad","detail":"x"}}"#), "Bad: x (HTTP 400, code 400000)");
+        assert_eq!(show(400, r#"{"httpErrorCode":"400","message":"no"}"#), "no (HTTP 400)");
+        assert_eq!(
+            show(502, "<html><body>x</body></html>"),
+            "the server sent an HTML page instead of an API response (HTTP 502)"
+        );
+        assert_eq!(show(500, ""), "the server rejected the request (HTTP 500)");
+        assert!(show(401, "").contains("auth login"));
+    }
+
+    #[test]
+    fn labels_never_contain_secrets() {
+        let l = login_label(&vec![("jwt", "eyJ.secret".into())]);
+        assert!(l.starts_with("jwt:") && !l.contains("secret"));
+        assert_eq!(login_label(&vec![("pat-name", "ci".into()), ("pat-secret", "s".into())]), "pat:ci");
+    }
+}

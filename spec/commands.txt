@@ -1,0 +1,974 @@
+# Curated mapping from every method in the Tableau REST API reference to a CLI command.
+#
+#   group NAME = DESCRIPTION
+#   DOC-METHOD-ID[~VARIANT] = GROUP COMMAND
+#     directive...
+#
+# DOC-METHOD-ID is the anchor of the method on the "API Reference - All Methods" page.
+# A ~VARIANT adds another command for a method that documents several distinct requests.
+#
+# Directives (indented under a command):
+#   uri METHOD PATH          replace the documented URI ({name} marks a parameter)
+#   errata REASON            explains why `uri` differs from the documentation
+#   param NAME opt|me|site   optional / defaults to the signed-in user / defaults to the current site
+#   rename OLD NEW           rename a path parameter
+#   enum NAME a,b,c          accepted values of a path parameter
+#   q NAME TYPE              extra query parameter (TYPE: string|bool|int)
+#   qfrom PARAM KEY TPL MODE build query KEY from PARAM, % in TPL is the value (MODE: pos|flag|many)
+#   qconst KEY VALUE         fixed query parameter
+#   qname DOCUMENTED KEY     real key of a query parameter the reference misnames
+#   qdrop KEY                query parameter that does not apply to this command
+#   xml TEMPLATE             replace the documented request template
+#   xml+ TEMPLATE            merge into the documented request template
+#   drop PATH                remove PATH from the request template
+#   const PATH VALUE         always send VALUE at PATH
+#   flag PATH NAME           name of the flag that sets PATH
+#   many PATH / one PATH     force PATH to be repeatable / not repeatable
+#   json NAME TYPE           JSON body property (string|bool|int|json|list)
+#   nobody | empty           send no body / send an empty <tsRequest/>
+#   as-json                  send the documented request as JSON (the XML sample contradicts the schema)
+#   optional                 the command may run without any body flag
+#   file PART MODE           multipart file part (MODE: publish|required|optional), plus:
+#   filetype KEY             query parameter that carries the file extension on a chunked publish
+#   payload none | blank     multipart request without a request_payload part / with a blank one
+#   upload                   FILE is sent through the file-upload API and passed as uploadSessionId
+#   download                 response body is a file
+#   text                     response body is text (CSV)
+#   accept-json              method only produces JSON
+#   confirm                  ask before running (implied for DELETE)
+#   noconfirm                never ask
+#   anywhere                 ignore the documented restriction to Tableau Cloud or Server
+
+group auth = Sign in, sign out and manage personal access tokens
+group server = Server information and sessions
+group site = Sites
+group user = Users
+group group = Groups
+group group-set = Group sets
+group project = Projects
+group workbook = Workbooks
+group view = Views and view recommendations
+group custom-view = Custom views
+group datasource = Published data sources
+group work-copy = Data source work copies (edit a published data source)
+group flow = Prep flows and flow runs
+group virtual-connection = Virtual connections
+group file-upload = Multi-part file uploads
+group permission = Replace permissions on content and projects
+group favorite = Favorites
+group subscription = Subscriptions
+group alert = Data-driven alerts
+group schedule = Server schedules
+group task = Extract refresh, linked and data acceleration tasks
+group job = Background jobs
+group webhook = Webhooks
+group notification = User notification preferences
+group recycle-bin = Recycle bin
+group collection = Collections
+group content = Content search, suggestions, usage and recents
+group tag = Batch tagging
+group label = Data labels, label values and label categories
+group quality-warning = Data quality warnings, certifications and monitoring triggers
+group database = Databases
+group table = Tables and columns
+group metadata = Metadata suggestions and connection lookup
+group pulse = Tableau Pulse metrics, definitions, subscriptions and insights
+group knowledge = Tableau Knowledge Graph
+group bridge = Tableau Bridge clients, pools, domains and routing rules
+group connected-app = Connected apps and external authorization servers
+group oidc = OpenID Connect configuration
+group scim = SCIM configurations and tokens
+group identity = Identity pools, stores and authentication configurations
+group ad-domain = Active Directory domains
+group mobile = Mobile security settings
+group mcp = Tableau MCP site settings
+group embedding = Embedding settings
+group custom-domain = Custom domains
+group extension = Tableau extensions settings
+group analytics-extension = Analytics extensions settings
+group dashboard-extension = Dashboard extensions settings (retired in API 3.21)
+group metric = Legacy metrics (retired in API 3.22)
+group lens = Ask Data lenses (retired in API 3.22)
+
+# ---------------------------------------------------------------- auth / server
+sign_in = auth login
+  xml <tsRequest><credentials name="username" password="password" personalAccessTokenName="personal-access-token-name" personalAccessTokenSecret="personal-access-token-secret" jwt="json-web-token" isUat="true"><site contentUrl="content-url"/><user id="user-to-impersonate"/></credentials></tsRequest>
+  flag credentials@name username
+  flag credentials@personalAccessTokenName pat-name
+  flag credentials@personalAccessTokenSecret pat-secret
+  flag credentials@isUat uat
+  flag credentials/user@id impersonate-user-id
+sign_out = auth logout
+switch_site = auth switch-site
+list_personal_access_tokens = auth list-tokens
+  param user-id me
+revoke_personal_access_token = auth revoke-token
+  param user-id me
+revoke_administrator_personal_access_tokens = auth revoke-admin-tokens
+server_info = server info
+get-current-server-session = server session
+delete_server_session = server delete-session
+
+# ---------------------------------------------------------------- sites
+query_sites = site list
+query_site = site get
+  uri GET /api/{api-version}/sites/{site-id}
+  param site-id site
+create_site = site create
+update_site = site update
+  const site
+  param site-id site
+  file site_logo optional
+delete_site = site delete
+  uri DELETE /api/{api-version}/sites/{site-id}
+  param site-id required
+delete_site~async = site delete-async
+  uri DELETE /api/{api-version}/sites/async-delete/{site-id}
+  param site-id required
+encrypt_extracts = site encrypt-extracts
+decrypt_extracts = site decrypt-extracts
+reencrypt_extracts = site reencrypt-extracts
+get_data_acceleration_report = site data-acceleration-report
+list_authentication_configurations_site = site list-auth-configurations
+
+# ---------------------------------------------------------------- users
+get_users_on_site = user list
+query_user_on_site = user get
+  param user-id me
+add_user_to_site = user add
+update_user = user update
+remove_user_from_site = user remove
+import_users_to_site_from_csv = user import
+  file tableau_user_import required
+  xml <tsRequest><user name="user-name" authSetting="auth-setting" idpConfigurationId="idp-configuration-id"/></tsRequest>
+  many user
+  const user
+delete_users_from_site_with_csv = user delete-from-csv
+  file tableau_user_delete required
+  payload none
+  nobody
+  confirm
+get_groups_for_a_user = user list-groups
+  param user-id me
+add_user_to_idpool = user add-to-identity-pool
+  flag user@id user-id
+remove_user_from_idpool = user remove-from-identity-pool
+download_user_credentials = user download-credentials
+upload_user_credentials = user upload-credentials
+  xml <tsRequest><associatedUserLuidMapping><userLuidPair sourceSiteUserLuid="source" destinationSiteUserLuid="destination"/></associatedUserLuidMapping><encryptedKeychainList><encryptedKeychain>encrypted-keychain</encryptedKeychain></encryptedKeychainList></tsRequest>
+  flag associatedUserLuidMapping/userLuidPair user-mapping
+  const associatedUserLuidMapping
+get_user_personal_space = user personal-space
+
+# ---------------------------------------------------------------- groups
+query_groups = group list
+create_group = group create
+update_group = group update
+delete_group = group delete
+get_users_in_group = group list-users
+add_user_to_group = group add-users
+  xml <tsRequest><users><user id="user-id"/></users></tsRequest>
+  flag users/user user-id
+remove_user_to_group = group remove-user
+  uri DELETE /api/{api-version}/sites/{site-id}/groups/{group-id}/users/{user-id}
+  nobody
+remove_user_to_group~bulk = group remove-users
+  uri PUT /api/{api-version}/sites/{site-id}/groups/{group-id}/users/remove
+  flag users/user user-id
+  confirm
+list_group_sets = group-set list
+get_group_set = group-set get
+create_group_set = group-set create
+  xml <tsRequest><groupSet name="group-set-name"/></tsRequest>
+update_group_set = group-set update
+delete_group_set = group-set delete
+add_group_to_group_set = group-set add-group
+remove_group_from_group_set = group-set remove-group
+
+# ---------------------------------------------------------------- projects
+query_projects = project list
+create_project = project create
+update_project = project update
+  drop project@id
+delete_project = project delete
+query_project_permissions = project list-permissions
+add_project_permissions = project add-permissions
+delete_project_permission = project delete-permission
+query_default_permissions = project list-default-permissions
+add_default_permissions = project add-default-permissions
+delete_default_permission = project delete-default-permission
+replace_permissions_for_content = permission replace
+  uri POST /api/{api-version}/sites/{site-id}/{content-type}/{content-id}/permissions
+  enum content-type datasources,flows,projects,views,workbooks
+  confirm
+replace_default_permissions_for_content = permission replace-default
+  confirm
+
+# ---------------------------------------------------------------- workbooks
+query_workbooks_for_site = workbook list
+query_workbooks_for_user = workbook list-for-user
+  param user-id me
+query_workbook = workbook get
+  uri GET /api/{api-version}/sites/{site-id}/workbooks/{workbook-id}
+publish_workbook = workbook publish
+  xml+ <tsRequest><workbook encryptExtracts="true"/></tsRequest>
+  file tableau_workbook publish
+  filetype workbookType
+update_workbook = workbook update
+  flag workbook/views/view view-id
+  flag workbook/dataAccelerationConfig@accelerationEnabled acceleration-enabled
+  flag workbook/dataFreshnessPolicy@option freshness-option
+  flag workbook/dataFreshnessPolicy/freshAtSchedule@frequency fresh-at-frequency
+  flag workbook/dataFreshnessPolicy/freshAtSchedule@time fresh-at-time
+  flag workbook/dataFreshnessPolicy/freshAtSchedule@timezone fresh-at-timezone
+  flag workbook/dataFreshnessPolicy/freshAtSchedule/intervals/interval fresh-at-interval
+  xml+ <tsRequest><workbook><dataFreshnessPolicy><freshEverySchedule frequency="frequency" value="value"/></dataFreshnessPolicy></workbook></tsRequest>
+  flag workbook/dataFreshnessPolicy/freshEverySchedule@frequency fresh-every-frequency
+  flag workbook/dataFreshnessPolicy/freshEverySchedule@value fresh-every-value
+delete_workbook = workbook delete
+download_workbook = workbook download
+  download
+download_workbook_pdf = workbook pdf
+  download
+download_workbook_powerpoint = workbook powerpoint
+  download
+query_workbook_preview_image = workbook preview-image
+  download
+query_views_for_workbook = workbook list-views
+query_workbook_connections = workbook list-connections
+update_workbook_connection = workbook update-connection
+update_workbook_connections = workbook update-connections
+  flag connectionLuids/connectionLuid connection-id
+update_workbook_now = workbook refresh
+  optional
+get_workbook_revisions = workbook list-revisions
+get_workbook_revision = workbook get-revision
+download_workbook_revision = workbook download-revision
+  download
+update_workbook_revision_notes = workbook update-revision
+  xml <tsRequest notes="revision-notes"/>
+remove_workbook_revision = workbook delete-revision
+query_workbook_permissions = workbook list-permissions
+add_workbook_permissions = workbook add-permissions
+  const permissions/workbook
+  const permissions/workbook@id {workbook-id}
+delete_workbook_permission = workbook delete-permission
+add_tags_to_workbook = workbook add-tags
+delete_tag_from_workbook = workbook delete-tag
+create_extracts_for_workbook = workbook create-extracts
+  flag datasources@includeAll include-all
+  flag datasources/datasource datasource-id
+delete_extracts_from_workbook = workbook delete-extracts
+  xml+ <tsRequest><datasources><datasource id="datasource-id"/></datasources></tsRequest>
+  flag datasources@includeAll include-all
+  flag datasources/datasource datasource-id
+  confirm
+get_workbook_downgrade_info = workbook downgrade-info
+update_workbook_thumbnail_images = workbook refresh-thumbnails
+download_workbook_encrypted_keychain = workbook download-keychain
+upload_workbook_encrypted_keychain = workbook upload-keychain
+  xml <tsRequest><associatedUserLuidMapping><userLuidPair sourceSiteUserLuid="source" destinationSiteUserLuid="destination"/></associatedUserLuidMapping><encryptedKeychainList><encryptedKeychain>encrypted-keychain</encryptedKeychain></encryptedKeychainList></tsRequest>
+  flag associatedUserLuidMapping/userLuidPair user-mapping
+  const associatedUserLuidMapping
+validate_workbook = workbook validate
+  file tableau_workbook required
+  payload none
+  nobody
+  accept-json
+validate_workbook_and_upload = workbook validate-and-upload
+  file tableau_workbook required
+  payload none
+  nobody
+  accept-json
+validate_uploaded_workbook = workbook validate-uploaded
+  accept-json
+
+# ---------------------------------------------------------------- views
+query_views_for_site = view list
+get_view = view get
+get_view_by_path = view get-by-path
+  uri GET /api/{api-version}/sites/{site-id}/views
+  qfrom view-url-name filter viewUrlName:eq:% pos
+delete_view = view delete
+query_view_data = view data
+  text
+query_view_image = view image
+  download
+query_view_pdf = view pdf
+  download
+download_view_excel = view excel
+  download
+query_view_with_preview = view preview-image
+  download
+query_view_permissions = view list-permissions
+add_view_permissions = view add-permissions
+  const permissions/view
+  const permissions/view@id {view-id}
+delete_view_permission = view delete-permission
+add_tags_to_view = view add-tags
+delete_tag_from_view = view delete-tag
+get_view_recommendations = view list-recommendations
+  uri GET /api/{api-version}/sites/{site-id}/recommendations/
+  qconst type view
+hide_view_recommendation = view hide-recommendation
+unhide_view_recommendation = view unhide-recommendation
+  uri DELETE /api/{api-version}/sites/{site-id}/recommendations/dismissals/
+  qconst type view
+  qfrom view-id id % pos
+list_custom_views = custom-view list
+  q filter string
+get_custom_view = custom-view get
+  qdrop pageSize
+  qdrop pageNumber
+update_custom_view = custom-view update
+delete_custom_view = custom-view delete
+get_custom_view_data = custom-view data
+  text
+get_custom_view_image = custom-view image
+  rename view-id custom-view-id
+  download
+get_custom_view_pdf = custom-view pdf
+  errata The reference lacks the slash between the site ID and "customviews".
+  uri GET /api/{api-version}/sites/{site-id}/customviews/{custom-view-id}/pdf
+  download
+list_users_with_custom_view_as_default = custom-view list-default-users
+set_custom_view_as_default_for_users = custom-view set-default-users
+  flag users/user user-id
+
+# ---------------------------------------------------------------- data sources
+query_data_sources = datasource list
+query_data_source = datasource get
+publish_data_source = datasource publish
+  flag datasource/connectionCredentials@name connection-username
+  flag datasource/connectionCredentials@password connection-password
+  flag datasource/connectionCredentials@embed connection-embed
+  flag datasource/connectionCredentials@oAuth connection-oauth
+  xml+ <tsRequest><datasource encryptExtracts="true"/></tsRequest>
+  many datasource/parentDataSourceUrls
+  flag datasource/parentDataSourceUrls parent-datasource-url
+  file tableau_datasource publish
+  filetype datasourceType
+update_data_source = datasource update
+delete_data_source = datasource delete
+download_data_source = datasource download
+  download
+query_data_source_connections = datasource list-connections
+update_data_source_connection = datasource update-connection
+update_data_source_connections = datasource update-connections
+  flag connectionLuids/connectionLuid connection-id
+update_data_source_now = datasource refresh
+  optional
+update_data_in_hyper_data_source = datasource update-hyper
+  json actions json
+  upload
+  accept-json
+update_data_in_hyper_connection = datasource update-hyper-connection
+  json actions json
+  upload
+  accept-json
+get_data_source_revisions = datasource list-revisions
+get_data_source_revision = datasource get-revision
+download_data_source_revision = datasource download-revision
+  download
+update_data_source_revision_notes = datasource update-revision
+  xml <tsRequest notes="revision-notes"/>
+remove_data_source_revision = datasource delete-revision
+query_data_source_permissions = datasource list-permissions
+add_data_source_permissions = datasource add-permissions
+  const permissions/datasource
+  const permissions/datasource@id {datasource-id}
+delete_data_source_permission = datasource delete-permission
+add_tags_to_data_source = datasource add-tags
+delete_tag_from_data_source = datasource delete-tag
+create_extract_for_datasource = datasource create-extract
+delete_extract_from_datasource = datasource delete-extract
+  empty
+  confirm
+download_datasource_encrypted_keychain = datasource download-keychain
+upload_datasource_encrypted_keychain = datasource upload-keychain
+  xml <tsRequest><associatedUserLuidMapping><userLuidPair sourceSiteUserLuid="source" destinationSiteUserLuid="destination"/></associatedUserLuidMapping><encryptedKeychainList><encryptedKeychain>encrypted-keychain</encryptedKeychain></encryptedKeychainList></tsRequest>
+  flag associatedUserLuidMapping/userLuidPair user-mapping
+  const associatedUserLuidMapping
+create_work_copy = work-copy create
+read_work_copy_elements = work-copy get
+read_data_source_elements = work-copy get-datasource
+add_work_copy_elements = work-copy add-elements
+  as-json
+  flag tdsElementList element
+update_work_copy_elements = work-copy update-elements
+  as-json
+  flag tdsElementList element
+delete_work_copy_elements = work-copy delete-elements
+  as-json
+  flag tdsElementList element
+publish_work_copy = work-copy publish
+  optional
+
+# ---------------------------------------------------------------- flows
+query_flows_for_site = flow list
+query_flows_for_user = flow list-for-user
+  param user-id me
+query_flow = flow get
+publish_flow = flow publish
+  file tableau_flow publish
+  filetype flowType
+update_flow = flow update
+update_flow_owner = flow update-owner
+delete_flow = flow delete
+download_flow = flow download
+  download
+query_flow_connections = flow list-connections
+update_flow_connection = flow update-connection
+update_flow_connections = flow update-connections
+query_flow_permissions = flow list-permissions
+add_flow_permissions = flow add-permissions
+  const permissions/flow
+  const permissions/flow@id {flow-id}
+delete_flow_permission = flow delete-permission
+run_flow_now = flow run
+  optional
+  const flowRunSpec@flowId {flow-id}
+get_flow_runs = flow list-runs
+get_flow_run = flow get-run
+cancel_flow_run = flow cancel-run
+get_flow_run_tasks = flow list-tasks
+get_flow_run_task = flow get-task
+run_flow_task = flow run-task
+create_cloud_flow_task = flow create-task
+  xml+ <tsRequest><schedule><frequencyDetails><intervals><interval minutes="minutes" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+add_flow_task_to_schedule = flow add-to-schedule
+  xml <tsRequest><task><flowRun><flow id="flow-id"/><flowRunSpec><flowParameterSpecs><flowParameterSpec parameterId="parameter-id" overrideValue="overrideValue"/></flowParameterSpecs></flowRunSpec></flowRun></task></tsRequest>
+download_flow_encrypted_keychain = flow download-keychain
+upload_flow_encrypted_keychain = flow upload-keychain
+  xml <tsRequest><associatedUserLuidMapping><userLuidPair sourceSiteUserLuid="source" destinationSiteUserLuid="destination"/></associatedUserLuidMapping><encryptedKeychainList><encryptedKeychain>encrypted-keychain</encryptedKeychain></encryptedKeychainList></tsRequest>
+  flag associatedUserLuidMapping/userLuidPair user-mapping
+  const associatedUserLuidMapping
+
+# ---------------------------------------------------------------- virtual connections
+list_virtual_connections = virtual-connection list
+download_virtual_connection_as_json = virtual-connection get
+publish_virtual_connection = virtual-connection publish
+  file tableau_virtual_connection publish
+update_virtual_connection = virtual-connection update
+delete_virtual_connection = virtual-connection delete
+download_virtual_connection = virtual-connection download
+  download
+get_virtual_connection_revisions = virtual-connection list-revisions
+  uri GET /api/{api-version}/sites/{site-id}/virtualconnections/{virtual-connection-id}/revisions
+download_virtual_connection_revision_as_json = virtual-connection get-revision
+list_virtual_connection_database_connections = virtual-connection list-connections
+update_virtual_connection_database_connections = virtual-connection update-connection
+update_virtual_connection_now = virtual-connection refresh
+  empty
+delete_extracts_from_virtual_connection = virtual-connection delete-extracts
+  empty
+  confirm
+query_virtual_connection_permissions = virtual-connection list-permissions
+add_virtual_connection_permissions = virtual-connection add-permissions
+delete_virtual_connection_permission = virtual-connection delete-permission
+add_tags_to_virtual_connection = virtual-connection add-tags
+delete_tag_from_virtual_connection = virtual-connection delete-tag
+add_virtual_connection_to_schedule = virtual-connection add-to-schedule
+
+# ---------------------------------------------------------------- file uploads
+initiate_file_upload = file-upload initiate
+append_to_file_upload = file-upload append
+  file tableau_file required
+  payload blank
+  nobody
+
+# ---------------------------------------------------------------- favorites
+get_favorites_for_user = favorite list
+  param user-id me
+add_workbook_to_favorites = favorite add-workbook
+  param user-id me
+add_view_to_favorites = favorite add-view
+  param user-id me
+add_data_source_to_favorites = favorite add-datasource
+  param user-id me
+add_flow_to_favorites = favorite add-flow
+  param user-id me
+add_project_to_favorites = favorite add-project
+  param user-id me
+add_metric_to_favorites = favorite add-metric
+  param user-id me
+delete_workbook_from_favorites = favorite delete-workbook
+  param user-id me
+delete_view_from_favorites = favorite delete-view
+  param user-id me
+delete_data_source_from_favorites = favorite delete-datasource
+  param user-id me
+ref_delete_flow_from_favorites = favorite delete-flow
+  uri DELETE /api/{api-version}/sites/{site-id}/favorites/{user-id}/flows/{flow-id}
+  errata The reference repeats the data source URI for this method; flows live under /flows/flow-id.
+  param user-id me
+delete_project_from_favorites = favorite delete-project
+  param user-id me
+update_favorites = favorite organize
+  param user-id me
+  flag favoriteOrderings/favoriteOrdering move
+
+# ---------------------------------------------------------------- subscriptions and alerts
+list_subscriptions = subscription list
+get_subscription = subscription get
+create_subscription = subscription create
+  anywhere
+  xml+ <tsRequest><schedule><frequencyDetails><intervals><interval minutes="minutes" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+  flag subscription/content@type content-type
+  uri POST /api/{api-version}/sites/{site-id}/subscriptions
+update_subscription = subscription update
+  anywhere
+  xml+ <tsRequest><schedule><frequencyDetails><intervals><interval minutes="minutes" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+  flag subscription/content@type content-type
+  uri PUT /api/{api-version}/sites/{site-id}/subscriptions/{subscription-id}
+  xml+ <tsRequest><subscription><schedule id="schedule-id"/></subscription></tsRequest>
+delete_subscription = subscription delete
+query_data-driven_alerts = alert list
+query_data-driven_alert_details = alert get
+create_data_driven_alert = alert create
+  xml <tsRequest><dataAlertCreateAlert alertCondition="above" alertThreshold="14000" subject="subject" frequency="daily" visibility="public" device="desktop" worksheetName="worksheet" viewId="view-id" customViewId="custom-view-id"/></tsRequest>
+update_data-driven_alert = alert update
+delete_data-driven_alert = alert delete
+add_user_to_data-driven_alert = alert add-user
+  flag user@id user-id
+delete_user_from_data-driven_alert = alert delete-user
+
+# ---------------------------------------------------------------- schedules, tasks, jobs
+query_schedules = schedule list
+get-schedule = schedule get
+create_schedule = schedule create
+  xml <tsRequest><schedule name="schedule-name" priority="schedule-priority" type="schedule-type" frequency="schedule-frequency" executionOrder="schedule-execution-order"><frequencyDetails start="start-time" end="end-time"><intervals><interval hours="hours" minutes="minutes" weekDay="weekday" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+update_schedule = schedule update
+  xml <tsRequest><schedule name="new-schedule-name" priority="new-schedule-priority" type="schedule-type" frequency="new-schedule-frequency" state="new-state" executionOrder="new-schedule-execution-order"><frequencyDetails start="start-time" end="end-time"><intervals><interval hours="hours" minutes="minutes" weekDay="weekday" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+delete_schedule = schedule delete
+batch_update_schedule_state = schedule batch-update-state
+  flag scheduleLuids/scheduleLuid schedule-id
+list_extract_refresh_tasks = schedule list-extract-refreshes
+add_workbook_to_schedule = schedule add-workbook
+  xml <tsRequest><task><extractRefresh><workbook id="workbook-id"/></extractRefresh></task></tsRequest>
+add_workbook_to_schedule~acceleration = schedule add-workbook-acceleration
+  xml <tsRequest><task><dataAcceleration><workbook id="workbook-id"/></dataAcceleration></task></tsRequest>
+add_data_source_to_schedule = schedule add-datasource
+list_extract_refresh_tasks1 = task list-extract-refreshes
+get_extract_refresh_task = task get-extract-refresh
+create_cloud_extract_refresh_task = task create-extract-refresh
+  many extractRefresh/tableLuids/tableLuid
+  xml+ <tsRequest><extractRefresh transactionLevel="transactionLevel"><datasource id="datasource-id"/><virtualConnection id="virtualconnection-id"/><startingItemIds><startingItemId>startingItemId</startingItemId></startingItemIds><tableLuids><tableLuid>tableLuid</tableLuid></tableLuids></extractRefresh><schedule><frequencyDetails><intervals><interval minutes="minutes" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+  flag extractRefresh@type type
+update_cloud_extract_refresh_task = task update-extract-refresh
+  many extractRefresh/tableLuids/tableLuid
+  xml+ <tsRequest><extractRefresh transactionLevel="transactionLevel"><datasource id="datasource-id"/><virtualConnection id="virtualconnection-id"/><startingItemIds><startingItemId>startingItemId</startingItemId></startingItemIds><tableLuids><tableLuid>tableLuid</tableLuid></tableLuids></extractRefresh><schedule><frequencyDetails><intervals><interval minutes="minutes" monthDay="day"/></intervals></frequencyDetails></schedule></tsRequest>
+  flag extractRefresh@type type
+delete_extract_refresh_task = task delete-extract-refresh
+run_extract_refresh_task = task run-extract-refresh
+  empty
+get_flow_run_tasks1 = task list-linked
+get_flow_run_task1 = task get-linked
+run_linked_task_now = task run-linked
+get_data_acceleration_tasks = task list-data-acceleration
+delete_data_acceleration_task = task delete-data-acceleration
+query_jobs = job list
+query_job = job get
+cancel_job = job cancel
+
+# ---------------------------------------------------------------- webhooks, notifications
+list_webhooks_for_site = webhook list
+get_webhook = webhook get
+create_webhook = webhook create
+  xml <tsRequest><webhook name="webhook-name" isEnabled="webhook-enabled-flag" event="api-event-name"><webhook-destination><webhook-destination-http method="POST" url="url"/></webhook-destination></webhook></tsRequest>
+  const webhook/webhook-destination/webhook-destination-http@method POST
+  flag webhook/webhook-destination/webhook-destination-http@url url
+update_webhook = webhook update
+  xml <tsRequest><webhook name="webhook-name" isEnabled="webhook-enabled-flag" statusChangeReason="reason-for-disablement" event="api-event-name"><webhook-destination><webhook-destination-http method="POST" url="url"/></webhook-destination></webhook></tsRequest>
+  flag webhook/webhook-destination/webhook-destination-http@method http-method
+  flag webhook/webhook-destination/webhook-destination-http@url url
+delete_webhook = webhook delete
+test_webhook = webhook test
+get_user_notification_preferences = notification get-preferences
+update_user_notification_preferences = notification update-preferences
+  xml <tsRequest><userNotificationsPreferences><userNotificationsPreference enabled="enabled-flag" channel="channel" notificationType="notification-type"/></userNotificationsPreferences></tsRequest>
+  flag userNotificationsPreferences/userNotificationsPreference preference
+
+# ---------------------------------------------------------------- recycle bin
+list_recycle_bin_content_by_type = recycle-bin list
+  enum content-type workbooks,datasources,flows,projects
+get_recycle_bin_content_item = recycle-bin get
+  enum content-type workbooks,datasources,flows,projects
+restore_recycle_bin_content_item = recycle-bin restore
+  enum content-type workbooks,datasources,flows,projects
+delete_recycle_bin_content_item = recycle-bin delete
+  enum content-type workbooks,datasources,flows,projects
+delete_all_recycle_bin_contents = recycle-bin delete-all
+
+# ---------------------------------------------------------------- collections and content
+getCollections = collection list
+  errata The OpenAPI document labels these parameters "page number", "page size" and "sort order".
+  qname page number=pageNumber
+  qname page size=pageSize
+  qname sort order=sort
+getCollection = collection get
+  rename luid collection-id
+createCollection = collection create
+batchUpdateCollections = collection batch-update
+  flag items item
+deleteCollections = collection batch-delete
+  errata The query parameter is declared as "luid" but described and exemplified as "luids".
+  qdrop luid
+  qfrom collection-id luids % many
+deleteCollections_1 = collection delete
+  rename luid collection-id
+  qdrop luid
+getCollectionItems = collection list-items
+  rename luid collection-id
+  qname page number=pageNumber
+  qname page size=pageSize
+  qname sort order=sort
+addCollectionItems = collection add-items
+  rename luid collection-id
+  flag items item
+removeCollectionItems = collection remove-items
+  rename luid collection-id
+  flag items item
+  confirm
+reorderItems = collection reorder-items
+  rename luid collection-id
+  flag itemOrderings move
+query_collection_permissions = collection list-permissions
+add_collection_permissions = collection add-permissions
+delete_collection_permission = collection delete-permission
+ContentExplorationService_getSearch = content search
+ContentExploration_getSuggestions = content suggest
+UsageStatsService_GetUsageStats = content usage
+  rename luid content-id
+  rename type content-type
+UsageStatsService_BatchGetUsage = content batch-usage
+  flag content_items item
+get_recently_viewed = content recent
+
+# ---------------------------------------------------------------- tags and labels
+batch_add_tags = tag batch-add
+  xml <tsRequest><tagBatch><tags><tag label="tag-value"/></tags><contents><content contentType="content-type" id="content-id"/></contents></tagBatch></tsRequest>
+batch_delete_tags = tag batch-delete
+  xml <tsRequest><tagBatch><tags><tag label="tag-value"/></tags><contents><content contentType="content-type" id="content-id"/></contents></tagBatch></tsRequest>
+get_label = label get
+get_labels_on_assets = label list
+update_label = label update
+update_labels_on_assets = label set
+delete_label = label delete
+delete_labels_on_assets = label delete-from-content
+list_labelvalues_on_site = label list-values
+get_labelvalue = label get-value
+create_or_update_labelvalue = label set-value
+update_labelvalue = label update-value
+delete_labelvalue = label delete-value
+list_label_categories_on_site = label list-categories
+create_label_category = label create-category
+update_label_category = label update-category
+delete_label_category = label delete-category
+
+# ---------------------------------------------------------------- data quality
+query_dqws = quality-warning list
+query_dqw = quality-warning get
+  rename dataqualitywarning-id warning-id
+add_dqw = quality-warning add
+batch_add_dqws = quality-warning batch-add
+update_dqw = quality-warning update
+  rename dataqualitywarning-id warning-id
+delete_dqws = quality-warning delete-by-content
+delete_dqw = quality-warning delete
+  rename dataqualitywarning-id warning-id
+batch_delete_dqws = quality-warning batch-delete
+query_dqw_certifications = quality-warning list-certifications
+query_dqw_certification = quality-warning get-certification
+add_dqw_certification = quality-warning add-certifications
+delete_dqw_certification = quality-warning delete-certification
+delete_dqw_certifications = quality-warning delete-certifications-by-content
+query_dqw_triggers = quality-warning list-triggers
+query_dqw_triggers1 = quality-warning get-trigger
+add_dqw_trigger = quality-warning add-trigger
+  uri POST /api/{api-version}/sites/{site-id}/dataQualityTriggers/{content-type}/contentIds
+  qfrom content-id filter contentId:in:[%] many
+update_dqw_trigger = quality-warning update-trigger
+delete_dqw_trigger = quality-warning delete-trigger
+delete_dqw_triggers = quality-warning delete-triggers-by-content
+  uri DELETE /api/{api-version}/sites/{site-id}/dataQualityTriggers/{content-type}/contentIds
+  qfrom content-id filter contentId:in:[%] many
+
+# ---------------------------------------------------------------- databases, tables, columns
+query_databases = database list
+query_database = database get
+update_database = database update
+remove_database = database delete
+move_database = database move
+  many contentLocationRequest/resourceList/resource
+  flag contentLocationRequest/location@type location-type
+query_database_perms = database list-permissions
+add_database_perms = database add-permissions
+delete_database_perms = database delete-permission
+query_database_perms_default = database list-default-permissions
+add_database_perms_default = database add-default-permissions
+delete_database_perms_default = database delete-default-permission
+add_tags_database = database add-tags
+delete_tags_database1 = database delete-tag
+query_tables = table list
+query_table = table get
+update_table = table update
+remove_table = table delete
+move_table = table move
+  many contentLocationRequest/resourceList/resource
+  flag contentLocationRequest/location@type location-type
+query_table_perms = table list-permissions
+add_table_perms = table add-permissions
+delete_table_perms = table delete-permission
+add_tags_table = table add-tags
+delete_tags_database2 = table delete-tag
+query_columns = table list-columns
+query_column = table get-column
+update_column = table update-column
+remove_column = table delete-column
+add_tags_column = table add-column-tags
+delete_tags_database = table delete-column-tag
+get_metadata_suggestion = metadata suggest
+get_xml_databasestables = metadata lookup-databases-tables
+
+# ---------------------------------------------------------------- Pulse
+MetricQueryService_ListDefinitions = pulse list-definitions
+MetricQueryService_GetDefinition = pulse get-definition
+MetricQueryService_CreateDefinition = pulse create-definition
+  flag related_links related-link
+  flag tags tag
+MetricQueryService_UpdateDefinition = pulse update-definition
+  flag related_links related-link
+  flag tags tag
+MetricQueryService_DeleteDefinition = pulse delete-definition
+MetricQueryService_BatchGetDefinitions = pulse batch-get-definitions
+MetricQueryService_BatchGetDefinitionsByPost = pulse batch-get-definitions-post
+MetricQueryService_ListDefinitionTags = pulse list-definition-tags
+MetricQueryService_ListMetrics = pulse list-metrics
+MetricQueryService_GetMetric = pulse get-metric
+MetricQueryService_CreateMetric = pulse create-metric
+MetricQueryService_GetOrCreateMetric = pulse get-or-create-metric
+MetricQueryService_UpdateMetric = pulse update-metric
+MetricQueryService_DeleteMetric = pulse delete-metric
+MetricQueryService_BatchGetMetrics = pulse batch-get-metrics
+MetricQueryService_BatchGetMetricsByPost = pulse batch-get-metrics-post
+MetricQueryService_CreateTag = pulse create-metric-tag
+MetricQueryService_DeleteTag = pulse delete-metric-tag
+MetricQueryService_GetEntitlements = pulse entitlements
+PulseSubscriptionService_ListFollowedMetricsGroups = pulse list-followed-metrics-groups
+PulseSubscriptionService_GetRecommendedMetrics = pulse recommended-metrics
+PulseSubscriptionService_ListSubscriptions = pulse list-subscriptions
+PulseSubscriptionService_GetSubscription = pulse get-subscription
+  rename id subscription-id
+PulseSubscriptionService_CreateSubscription = pulse create-subscription
+PulseSubscriptionService_BatchCreateSubscriptions = pulse batch-create-subscriptions
+  flag followers follower
+PulseSubscriptionService_BatchGetSubscriptions = pulse batch-get-subscriptions
+  errata The reference mentions a list of subscriptions but declares no parameter; its name follows metric_ids and definition_ids.
+  q subscription_ids string
+PulseSubscriptionService_BatchGetMetricFollowerCounts = pulse batch-get-follower-counts
+PulseSubscriptionService_DeleteSubscription = pulse delete-subscription
+  rename id subscription-id
+PulseSubscriptionService_GetUserPreferences = pulse get-preferences
+PulseSubscriptionService_UpdateUserPreferences = pulse update-preferences
+  drop user_id
+  flag channel_preferences_request channel-preference
+AlertService_ListAlerts = pulse list-alerts
+PulseInsightsService_GenerateInsightBundleBAN = pulse insight-ban
+PulseInsightsService_GenerateInsightBundleBasic = pulse insight-basic
+PulseInsightsService_GenerateInsightBundleBreakdown = pulse insight-breakdown
+PulseInsightsService_GenerateInsightBundleDetail = pulse insight-detail
+PulseInsightsService_GenerateInsightBundleExploration = pulse insight-exploration
+PulseInsightsService_GenerateInsightBundleSpringboard = pulse insight-springboard
+EmbeddingsService_GenerateInsightBrief = pulse insight-brief
+PulseInsightsService_GetMeasurementPeriods = pulse measurement-periods
+ImageService_GenerateMetricCardImage = pulse metric-card-image
+
+# ---------------------------------------------------------------- knowledge graph
+list_graphs = knowledge list-graphs
+search_nodes = knowledge search-nodes
+get_node = knowledge get-node
+get_lineage = knowledge lineage
+get_node_impact = knowledge impact
+search_edges = knowledge search-edges
+search_sources = knowledge search-sources
+search_suggestions = knowledge suggestions
+search_semantic_contexts = knowledge search-contexts
+search_node_semantic_contexts = knowledge search-node-contexts
+create_semantic_context = knowledge create-context
+  flag statements statement
+update_semantic_context = knowledge update-context
+  rename ctx_id context-id
+  flag statements statement
+delete_semantic_context = knowledge delete-context
+  rename ctx_id context-id
+
+# ---------------------------------------------------------------- Bridge
+list_bridge_clients = bridge list-clients
+get_bridge_client = bridge get-client
+move_bridge_client = bridge move-client
+  flag bridgeClientMoveRequest/moveToNamedPool@poolId pool-id
+delete_bridge_client = bridge delete-client
+list_bridge_pools = bridge list-pools
+create_bridge_pool = bridge create-pool
+update_bridge_pool = bridge update-pool
+delete_bridge_pool = bridge delete-pool
+get_domain_mapping = bridge list-domains
+add_domain_to_pool = bridge add-domain
+update_domain_name = bridge rename-domain
+update_domain_among_pools = bridge reassign-domain
+block_domain = bridge block-domain
+delete_domain = bridge delete-domain
+  confirm
+get_routing_rules = bridge list-routing-rules
+get_routing_rule = bridge get-routing-rule
+create_routing_rule = bridge create-routing-rule
+  many routingRule/project
+  flag routingRule/project project-id
+update_routing_rule = bridge update-routing-rule
+delete_routing_rule = bridge delete-routing-rule
+add_projects_to_routing_rule = bridge add-routing-rule-projects
+  const routingRuleProjects@mode add
+  many routingRuleProjects/project
+  flag routingRuleProjects/project project-id
+remove_projects_from_routing_rule = bridge remove-routing-rule-projects
+  const routingRuleProjects@mode remove
+  many routingRuleProjects/project
+  flag routingRuleProjects/project project-id
+
+# ---------------------------------------------------------------- connected apps, identity
+get_connectedapps = connected-app list
+get_connectedapp = connected-app get
+create_connectedapp = connected-app create
+  flag connectedApplication@projectId legacy-project-id
+update_connectedapp = connected-app update
+  flag connectedApplication@projectId legacy-project-id
+delete_connectedapp = connected-app delete
+get_connectedapp_secret = connected-app get-secret
+create_connectedapp_secret = connected-app create-secret
+delete_connectedapp_secret = connected-app delete-secret
+get_connectedapps_eas = connected-app list-eas
+get_connectedapp_eas = connected-app get-eas
+create_connectedapp_eas = connected-app register-eas
+update_connectedapp_eas = connected-app update-eas
+delete_connectedapp_eas = connected-app delete-eas
+get_openid_connect_configuration = oidc get
+create_openid_connect_configuration = oidc create
+update_openid_connect_configuration = oidc update
+remove_openid_connect_configuration = oidc remove
+  confirm
+list_scim_configurations = scim list
+get_scim_configuration = scim get
+create_scim_configuration = scim create
+  as-json
+update_scim_configuration = scim update
+  as-json
+delete_scim_configuration = scim delete
+create_scim_token = scim create-token
+delete_scim_token = scim delete-token
+AuthnService_ListIdentityPools = identity list-pools
+AuthnService_FindIdentityPoolByUuid = identity get-pool
+  rename uuid pool-id
+AuthnService_RegisterIdentityPool = identity create-pool
+AuthnService_UpdateIdentityPool = identity update-pool
+  rename uuid pool-id
+  const uuid {pool-id}
+AuthnService_DeleteIdentityPool = identity delete-pool
+  rename uuid pool-id
+AuthnService_ListIdentityStoresTAG = identity list-stores
+AuthnService_RegisterIdentityStoreTAG = identity create-store
+AuthnService_DeleteIdentityStoreTAG = identity delete-store
+  rename id store-id
+AuthnService_ListAuthConfigurations = identity list-auth-configurations
+AuthnService_RegisterAuthConfiguration = identity create-auth-configuration
+AuthnService_UpdateAuthConfiguration = identity update-auth-configuration
+  rename id configuration-id
+  const id {configuration-id}
+AuthnService_DeleteAuthConfiguration = identity delete-auth-configuration
+  rename id configuration-id
+list_server_active_directory_domains = ad-domain list
+update_server_active_directory_domain = ad-domain update
+
+# ---------------------------------------------------------------- settings
+get_mobile_security_settings_for_server = mobile get-server-settings
+get_mobile_security_settings_for_site = mobile get-site-settings
+Update_mobile_security_settings_for_site = mobile update-site-settings
+  as-json
+  accept-json
+  xml <tsRequest><mobileSecuritySettingsList><mobileSecuritySettings name="name" enabled="true"><iosConfig enabled="true" severity="severity"><valueList>value</valueList></iosConfig><androidConfig enabled="true" severity="severity"><valueList>value</valueList></androidConfig></mobileSecuritySettings></mobileSecuritySettingsList></tsRequest>
+  flag mobileSecuritySettingsList/mobileSecuritySettings setting
+get_tableau_mcp_settings_for_site = mcp get-settings
+create_tableau_mcp_settings_for_site = mcp create-settings
+  many mcpSiteSettings/settings
+  flag mcpSiteSettings/settings setting
+update_tableau_mcp_settings_for_site = mcp update-settings
+  many mcpSiteSettings/settings
+  flag mcpSiteSettings/settings setting
+embedding_settings_for_site = embedding get-settings
+update_embedding_settings_for_site = embedding update-settings
+  one site/settings
+CustomDomainsService_getSiteCustomDomain = custom-domain get
+CustomDomainsService_getSiteCustomDomainSettings = custom-domain get-settings
+CustomDomainsService_createSiteCustomDomainSettings = custom-domain create-settings
+  const site_luid {site-id}
+CustomDomainsService_updateSiteCustomDomainSettings = custom-domain update-settings
+  const site_luid {site-id}
+CustomDomainsService_deleteSiteCustomDomainSettings = custom-domain delete-settings
+list_tableau_extensions_server_settings = extension get-server-settings
+update_tableau_extensions_server_settings = extension update-server-settings
+  many extensionsServerSettings/blockList
+list_tableau_extensions_site_settings = extension get-site-settings
+update_tableau_extensions_site_settings = extension update-site-settings
+  many extensionsSiteSettings/safeList
+AnalyticsExtensionsService_getAnalyticsExtensionsServerSettings = analytics-extension get-server-settings
+AnalyticsExtensionsService_updateAnalyticsExtensionsServerSettings = analytics-extension update-server-settings
+AnalyticsExtensionsService_getAnalyticsExtensionsSiteSettings = analytics-extension get-site-settings
+AnalyticsExtensionsService_updateAnalyticsExtensionsSiteSettings = analytics-extension update-site-settings
+AnalyticsExtensionsService_getAnalyticsExtensionsConnections = analytics-extension list-connections
+AnalyticsExtensionsService_getAnalyticsExtensionsConnection = analytics-extension get-connection
+  rename connection_luid connection-id
+AnalyticsExtensionsService_addAnalyticsExtensionsConnection = analytics-extension add-connection
+  drop connection_luid
+AnalyticsExtensionsService_updateAnalyticsExtensionsConnection = analytics-extension update-connection
+AnalyticsExtensionsService_deleteAnalyticsExtensionsConnection = analytics-extension delete-connection
+AnalyticsExtensionsService_getConnectionOptionsForWorkbook = analytics-extension list-workbook-connections
+AnalyticsExtensionsService_getSelectedConnectionForWorkbook = analytics-extension get-workbook-connection
+AnalyticsExtensionsService_updateWorkbookWithConnection = analytics-extension set-workbook-connection
+AnalyticsExtensionsService_deleteConnectionFromWorkbook = analytics-extension remove-workbook-connection
+
+# ---------------------------------------------------------------- retired methods
+DashboardExtensionsServerSettingsService_getDashboardExtensionsServerSettings = dashboard-extension get-server-settings
+DashboardExtensionsServerSettingsService_updateDashboardExtensionsServerSettings = dashboard-extension update-server-settings
+  flag block_list_items block-list-item
+DashboardExtensionsServerSettingsService_getDashboardExtensionsBlockListItems = dashboard-extension list-blocked
+DashboardExtensionsServerSettingsService_getDashboardExtensionsBlockListItem = dashboard-extension get-blocked
+DashboardExtensionsServerSettingsService_createDashboardExtensionsBlockListItem = dashboard-extension block
+  drop block_list_item_luid
+DashboardExtensionsServerSettingsService_deleteDashboardExtensionsBlockListItem = dashboard-extension unblock
+DashboardExtensionsSiteSettingsService_getDashboardExtensionsSiteSettings = dashboard-extension get-site-settings
+DashboardExtensionsSiteSettingsService_updateDashboardExtensionsSiteSettings = dashboard-extension update-site-settings
+  flag safe_list_items safe-list-item
+DashboardExtensionsServerSettingsService_getDashboardExtensionsSafeListItems = dashboard-extension list-allowed
+DashboardExtensionsSiteSettingsService_getDashboardExtensionsSafeListItem = dashboard-extension get-allowed
+DashboardExtensionsServerSettingsService_createDashboardExtensionsSafeListItem = dashboard-extension allow
+  drop safe_list_item_luid
+DashboardExtensionsSiteSettingsService_updateDashboardExtensionsSafeListItem = dashboard-extension update-allowed
+DashboardExtensionsSiteSettingsService_deleteDashboardExtensionsSafeListItem = dashboard-extension disallow
+list_metrics_for_site = metric list
+get_metric = metric get
+get_metric_data = metric data
+  text
+update_metric = metric update
+delete_metric = metric delete
+LensService_listLenses = lens list
+LensService_getLens = lens get
+LensService_createLens = lens create
+LensService_importLens = lens import
+LensService_deleteLens = lens delete
+list_ask_data_lens_permissionss = lens list-permissions
+  uri GET /api/{api-version}/sites/{site-id}/lenses/{lens-id}/permissions
+  errata The reference shows /lens/ here but /lenses/ for the matching add and delete methods.
+add_ask_data_lens_permissions = lens add-permissions
+  const permissions/lens
+  const permissions/lens@id {lens-id}
+delete_ask_data_lens_permission = lens delete-permission

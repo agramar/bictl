@@ -1,0 +1,74 @@
+name: Release
+
+# A tag such as v0.1.0 publishes a release. A manual run only builds the archives, to try them out.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { name: windows-x64, os: windows-latest }
+          - { name: macos-arm64, os: macos-26 }
+          - { name: macos-x64, os: macos-26-intel }
+          - { name: linux-x64, os: ubuntu-24.04 }
+          - { name: linux-arm64, os: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version in Cargo.toml
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" <(tr -d '\r' < Cargo.toml)
+      # Programs of this toolchain need no Visual C++ runtime.
+      - if: runner.os == 'Windows'
+        run: rustup default stable-x86_64-pc-windows-gnullvm
+      - name: Test and build
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          cargo test --workspace --locked
+          cargo xtask dist
+      # Alpine links the C library statically, so the program runs on every distribution. The directory has an unusual name
+      # because `cargo xtask dist` checks that the program does not contain it.
+      - name: Test and build in Alpine
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/build/bictl" -w /build/bictl rust:1-alpine sh -euc '
+            apk add --no-cache build-base
+            cargo test --workspace --locked
+            cargo xtask dist'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bictl-${{ matrix.name }}
+          path: |
+            target/dist/bictl-${{ matrix.name }}.zip
+            target/dist/bictl-${{ matrix.name }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          sha256sum bictl-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" bictl-* SHA256SUMS --verify-tag --generate-notes -R "$GITHUB_REPOSITORY"

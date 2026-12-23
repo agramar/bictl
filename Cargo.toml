@@ -1,0 +1,43 @@
+[package]
+name = "bictl"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Unofficial command-line client compatible with the Tableau REST API"
+license = "MIT"
+repository = "https://github.com/agramar/bictl"
+keywords = ["tableau", "tableau-server", "tableau-cloud", "rest-api", "bi"]
+categories = ["command-line-utilities"]
+exclude = [".github/", "install/"]
+readme = "README.md"
+
+[[bin]]
+name = "bictl"
+path = "src/main.rs"
+
+[workspace]
+members = ["xtask"]
+
+[dependencies]
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "string", "env", "wrap_help"] }
+roxmltree = "0.20"
+rpassword = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[target.'cfg(windows)'.dependencies]
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
+
+# The generator compiles and runs many regular expressions, which takes minutes without optimization.
+[profile.dev.package]
+aho-corasick.opt-level = 3
+memchr.opt-level = 3
+regex-automata.opt-level = 3
+regex-syntax.opt-level = 3
+
+[profile.release]
+lto = "thin"
+strip = true

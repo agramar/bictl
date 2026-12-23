@@ -1,0 +1,12 @@
+{
+  "name": "bictl",
+  "owner": { "name": "agramar", "url": "https://github.com/agramar" },
+  "metadata": { "description": "The agent skill of the bictl command-line client" },
+  "plugins": [
+    {
+      "name": "bictl",
+      "source": "./",
+      "description": "Lets agents work with Tableau Server and Tableau Cloud through the bictl command-line client (unofficial)"
+    }
+  ]
+}

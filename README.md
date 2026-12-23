@@ -1,0 +1,164 @@
+# bictl: unofficial CLI compatible with Tableau
+
+A command-line client that works with Tableau Server and Tableau Cloud through the Tableau REST API.
+
+`bictl` has a command for every method in the
+[Tableau REST API reference](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref.htm)
+(API 3.30: 510 methods, 513 commands). Requests are generated from the reference, its OpenAPI document and the XML schema;
+the help texts are written for this project. It comes with a [skill for AI agents](#ai-agents).
+
+> bictl is an independent open-source project. It is not affiliated with, sponsored by or endorsed by Salesforce or Tableau.
+> Tableau is a trademark of Salesforce, Inc. See [NOTICE.md](NOTICE.md).
+
+## Install
+
+There are downloads for Windows (x64), macOS (Apple silicon and Intel) and Linux (x64 and Arm).
+
+macOS and Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/agramar/bictl/main/install/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/agramar/bictl/main/install/install.ps1 | iex
+```
+
+Run the same command again to update. The scripts download the
+[latest release](https://github.com/agramar/bictl/releases/latest), compare its SHA-256 checksum and copy one program to
+`~/.local/bin` or `%LOCALAPPDATA%\Programs\bictl`; they need no administrator rights. The Windows script also adds that
+directory to your `PATH`. The environment variables `BICTL_VERSION=v0.1.0` and `BICTL_INSTALL_DIR` select a version and
+another directory. To uninstall, run `bictl auth logout` and delete the program and the [session file](#sign-in).
+
+You can also download an archive from the releases page, or build the program with [Rust](https://rustup.rs) 1.85 or later:
+
+```sh
+cargo install --locked --git https://github.com/agramar/bictl bictl
+```
+
+The programs are not signed. If you download an archive with a browser, macOS blocks the program until you run
+`xattr -d com.apple.quarantine bictl`, and Windows may ask before it starts.
+
+## Sign in
+
+```sh
+bictl auth login --server https://10ax.online.tableau.com --site mysite --pat-name my-token
+```
+
+The command asks for the token secret. `--username` and `--jwt` (connected apps, or `--uat` for unified access tokens)
+work too. The session token is saved in `%APPDATA%\bictl\sessions.json` or `~/.config/bictl/sessions.json`; passwords and
+secrets are never written to disk. `--profile NAME` keeps several sign-ins side by side.
+
+Scripts can skip `auth login` and set environment variables. The CLI then signs in when needed, and again when the session
+expires:
+
+| Variable | Meaning |
+| --- | --- |
+| `TABLEAU_SERVER`, `TABLEAU_SITE` | Server address and content URL of the site |
+| `TABLEAU_PAT_NAME`, `TABLEAU_PAT_SECRET` | Personal access token |
+| `TABLEAU_USERNAME`, `TABLEAU_PASSWORD` | User name and password |
+| `TABLEAU_JWT` | JSON web token of a connected app; set `TABLEAU_UAT=true` for a unified access token |
+| `TABLEAU_TOKEN`, `TABLEAU_SITE_ID` | Session token from an earlier sign-in, and its site |
+| `TABLEAU_PROFILE`, `TABLEAU_API_VERSION`, `TABLEAU_CONFIG_DIR` | Profile, REST API version, directory of the session file |
+
+`--token` comes first, then a profile named with `--profile`, then credentials in the environment, then the default profile.
+Proxies are taken from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
+
+## Use
+
+```sh
+bictl workbook list --filter name:eq:Sales --all -o table --columns id,name,project.name
+bictl workbook publish Sales.twbx --project-id LUID --overwrite
+bictl workbook download LUID -O Sales.twbx
+bictl workbook refresh LUID --wait
+bictl view data LUID --vf Region=West -O west.csv
+bictl project add-permissions LUID --group-id LUID --allow Read,Filter --deny ExportData
+bictl user add --name ana@example.com --site-role Explorer
+bictl schedule create --name Nightly --type Extract --frequency Daily --priority 50 --execution-order Parallel --start 02:00:00
+bictl pulse create-metric --definition-id LUID --specification @spec.json
+bictl workbook delete LUID --yes
+```
+
+Find a command by the name of the API method, a path or a word:
+
+```sh
+bictl methods --search "default permission" -o table
+bictl workbook publish --help
+```
+
+Things that work everywhere:
+
+- **Output** is JSON. `-o table`, `-o csv` and `-o raw` change it, `-O FILE` writes it to a file.
+- **`--dry-run`** shows the request without sending it. Tokens, passwords, client secrets, private keys and keychains are
+  masked, also in `--set` and `--body`.
+- **`--all`** fetches every page of a list.
+- **`--wait`** waits for the job a command starts and fails if the job fails.
+- **Commands that delete or replace something** ask first. Scripts need `--yes`.
+- **Large files** are uploaded in parts automatically.
+- **Structured options** take `key=value,key=value` or a JSON object, and can be repeated:
+  `--connection serverAddress=db,name=etl,password=secret,embed=true`. Quote values with commas: `key="a,b"`.
+- **`@FILE`** reads JSON options, keychains and `--body` from a file. `-` reads secrets and `--body` from standard input.
+- **`--set PATH=VALUE`** and **`--param KEY=VALUE`** add parts of the request that have no option of their own.
+  `--body` replaces the whole request body.
+
+`bictl api` sends any other request with the current session, for example to the Metadata API:
+
+```sh
+bictl api post /api/metadata/graphql --body '{"query":"{ workbooks { name } }"}'
+bictl api get '/api/{api-version}/sites/{site-id}/jobs' --param pageSize=10
+```
+
+Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage, 3 not signed in.
+
+## AI agents
+
+[`skills/bictl`](skills/bictl/SKILL.md) teaches coding agents to find commands, look up IDs, preview changes and leave
+passwords to you. In Claude Code, install it as a plugin:
+
+```text
+/plugin install bictl --marketplace agramar/bictl
+```
+
+For other agents that read `SKILL.md` files, copy the directory `skills/bictl` to the place where the agent looks for skills,
+for example `~/.claude/skills/bictl`.
+
+The skill needs `bictl` on the `PATH` and a sign-in. An agent can do whatever the signed-in user can do, so give it a user
+or a token with no more rights than the task needs.
+
+## Limits
+
+- Tableau decides which methods a server, site role and API version supports. `--help` shows what the reference says.
+- Methods retired by Tableau (metrics, Ask Data lenses, dashboard extension settings) are included for older servers.
+- APIs with a reference of their own (Metadata API, VizQL Data Service, Tableau Cloud Manager) have no commands. Those on
+  the same server are reachable with `bictl api`.
+
+## Develop
+
+```sh
+cargo test --workspace    # unit tests, a mock server, and a check that no documented method lacks a command
+cargo xtask               # rebuild the catalog from the cached reference
+cargo xtask --refresh     # download the current reference first
+cargo xtask dist          # build the archive for a release in target/dist
+```
+
+On Windows without Visual Studio, use the self-contained toolchain; `.cargo/config.toml` already has its linker settings:
+
+```sh
+rustup default stable-x86_64-pc-windows-gnullvm
+```
+
+- `spec/commands.txt` maps every documented method to a command and records corrections to the reference.
+- `spec/help.txt` has the help texts. Write them in your own words: text from the Tableau documentation is not licensed for
+  redistribution.
+
+`cargo xtask` turns both into `src/data/catalog.json`. It fails when a method has no command or a command no summary, so a
+new API version shows up as a list of commands to add.
+
+To release, set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, commit, and push a tag such as
+`v0.1.0`. GitHub Actions builds the archives and publishes the release.
+
+## License
+
+[MIT](LICENSE). [NOTICE.md](NOTICE.md) lists trademarks and third-party material.

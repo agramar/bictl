@@ -1,0 +1,1297 @@
+# Help texts of every command and option, written for this project.
+#
+#   [*]                      texts for an option, parameter or key wherever it occurs
+#   [GROUP]                  texts for the commands of a group
+#   [GROUP COMMAND] SUMMARY  summary of a command, followed by texts for that command only
+#     NAME: TEXT             NAME is an option, a path parameter, or OPTION.KEY for a structured option
+#     @since: TEXT           replaces the version note derived from the reference
+#
+# The most specific text wins. Without a text, the name itself is shown ("Workbook LUID" for workbook-id).
+# Do not paste text from the Tableau documentation: it is not licensed for redistribution.
+
+[*]
+  after: Only alerts raised since the alert was created; otherwise those of the last 24 hours
+  as-job: Run in the background and return a job [default: false]
+  authentication-type: New authentication type of the connection
+  capability-name: Capability to remove
+  certification-note: Text shown next to the certification
+  description: Description
+  destination-server-url: Address of the destination server
+  destination-site-id: LUID of the destination site
+  destination-site-url-namespace: Content URL of the destination site
+  embed-password: Store the password with the connection
+  encrypt: Encrypt the extract [default: false, unless the site enforces encryption]
+  encrypt-extracts: Encrypt the extracts
+  encrypted-keychain: Encrypted keychain from download-keychain (@FILE reads a file; repeatable)
+  end: Time of day after which hourly runs stop, as HH:MM:SS
+  fields: Fields to return: _default_, _all_ or a comma-separated list of names
+  filter: Filter as FIELD:OPERATOR:VALUE, for example name:eq:Sales; separate several with commas
+  format: Image format, png or svg [default: png]; svg needs API 3.29
+  frequency: How often it runs
+  include-extract: Include the extract in the download [default: true]
+  include-usage-statistics: Also return how often each view was opened [default: false]
+  incremental: Run an incremental refresh instead of a full refresh
+  interval.hours: Hours between two runs
+  interval.minutes: Minutes between two runs
+  interval.monthDay: Day of the month, or LastDay
+  interval.weekDay: Day of the week
+  is-certified: Mark it as certified
+  label: Name to show in the list of favorites
+  max-age: Minutes a cached copy may be reused, at least 1
+  message: Message to show; may contain formatted text
+  notes: Text that replaces the notes of the revision
+  orientation: Page orientation, Portrait or Landscape [default: Portrait]
+  overwrite: Replace an item of the same name [default: false]
+  owned-by: Only items the user owns, instead of every item the user can read [default: false]
+  owner-id: LUID of the new owner
+  page-number: Page to return, starting at 1
+  page-size: Number of items per page (1-1000)
+  password: New password
+  project-id: LUID of the project
+  query-tagging-enabled: Tag the queries of the connection (deprecated since API 3.23)
+  resolution: Set to high for the maximum pixel density
+  revision-notes: What changed in this revision (API 3.30 or later)
+  revision-number: Number of the revision, as shown by list-revisions
+  server-address: New server address
+  server-port: New port
+  sort: Sort order as FIELD:asc or FIELD:desc
+  start: Time of day of the first run, as HH:MM:SS
+  tag: Tag to add; repeatable
+  tag-name: Tag to remove
+  upload-session-id: Upload session of a file sent earlier, from "file-upload upload"
+  user-mapping.destinationSiteUserLuid: LUID of the owner on the destination site
+  user-mapping.sourceSiteUserLuid: LUID of the owner on the source site
+  user-name: New user name
+  viz-height: Height of the rendered view in pixels
+  viz-width: Width of the rendered view in pixels
+
+[auth]
+  user-id: LUID of the user
+
+[auth login] Sign in and save the session
+  username: User name (env: TABLEAU_USERNAME)
+  password: Password (env: TABLEAU_PASSWORD)
+  pat-name: Personal access token name (env: TABLEAU_PAT_NAME)
+  pat-secret: Personal access token secret (env: TABLEAU_PAT_SECRET)
+  jwt: JSON web token of a connected app or unified access token (env: TABLEAU_JWT)
+  uat: The JSON web token is a unified access token
+  content-url: Content URL of the site to sign in to; empty for the default site. Same as --site.
+  impersonate-user-id: LUID of the user to act as; for server administrators who sign in with a password
+[auth logout] Sign out and forget the saved session
+[auth switch-site] Move the current session to another site
+  content-url: Content URL of the site to move to; empty for the default site
+[auth list-tokens] List the personal access tokens of a user
+[auth revoke-token] Revoke a personal access token
+  pat-name: Name of the token
+[auth revoke-admin-tokens] Revoke the personal access tokens of every server administrator
+
+[server info] Show the version of the server and its REST API
+[server session] Show the current session
+[server delete-session] End a session on the server
+  session-id: ID of the session
+
+[site]
+  admin-mode: What site administrators manage: ContentAndUsers also lets them add and remove users, ContentOnly does not
+  allow-subscription-attachments: Allow PDF attachments in subscription emails
+  ask-data-mode: Ask Data: DisabledByDefault leaves it to the owners of data sources, DisabledAlways turns it off
+  attribute-capture-enabled: Accept user attributes from the tokens of connected apps
+  authoring-enabled: Allow web authoring
+  auto-suspend-refresh-enabled: Suspend extract refreshes of workbooks nobody opens [default: true]
+  auto-suspend-refresh-inactivity-window: Days without use before refreshes are suspended, 7-100 [default: 30]
+  cache-warmup-enabled: Fill the cache ahead of time so that workbooks open faster
+  catalog-obfuscation-enabled: Turn on obfuscation in the catalog [default: true]
+  cataloging-enabled: Turn on the data catalog [default: true]
+  commenting-enabled: Allow comments on views [default: true]
+  commenting-mentions-enabled: Allow mentions of other users in comments [default: true]
+  content-url: Name of the site in web addresses; letters, digits, hyphens and underscores
+  custom-subscription-email: Sender address of subscriptions; needs --custom-subscription-email-enabled
+  custom-subscription-email-enabled: Use a sender address of your own for subscriptions [default: false]
+  custom-subscription-footer: Footer of subscription and alert emails; needs --custom-subscription-footer-enabled
+  custom-subscription-footer-enabled: Use a footer of your own in subscription and alert emails [default: false]
+  data-acceleration-mode: Data acceleration, enable_selective or disabled [default: enable_selective]
+  data-alerts-enabled: Allow data-driven alerts [default: true]
+  derived-permissions-enabled: Turn on derived permissions [default: false]
+  disable-subscriptions: Turn off subscriptions [default: false]
+  dqw-subscriptions-enabled: Show data quality warnings in subscription emails [default: true]
+  editing-flows-enabled: Allow flows to be edited [default: true]
+  explain-data-enabled: Allow Explain Data [default: true]
+  extract-encryption-mode: Encryption of extracts: enforced, enabled or disabled [default: disabled]
+  flow-auto-save-enabled: Save flows automatically during editing [default: true]
+  group-assertions-connected-apps-enabled: Accept group membership from connected app tokens [default: false]
+  group-assertions-enabled: Accept group membership from the sign-in session [default: false]
+  group-assertions-oidc-enabled: Accept group membership from OpenID Connect sign-ins [default: false]
+  group-assertions-saml-enabled: Accept group membership from SAML sign-ins [default: false]
+  group-sets-enabled: Allow group sets [default: false]
+  guest-access-enabled: Let guests without an account open the site [default: false]
+  key: What SITE-ID contains instead of a LUID: name or contentUrl
+  metrics-content-type-enabled: Allow legacy metrics
+  name: Name of the site
+  named-sharing-enabled: Let users share content with each other by name [default: true]
+  notify-site-admins-on-throttle: Tell site administrators when background jobs are throttled [default: false]
+  recycle-bin-enabled: Turn on the recycle bin [default: true]
+  request-access-enabled: Let users ask owners for access to content [default: false]
+  revision-history-enabled: Keep earlier revisions of workbooks and data sources [default: false]
+  revision-limit: Revisions to keep, 2-10000; -1 removes the limit
+  run-now-enabled: Let users without administrator rights start schedules by hand [default: true]
+  scheduling-flows-enabled: Allow flows to be scheduled [default: true]
+  site-id: Site LUID. With --key, the site name or content URL.
+  storage-quota: Storage limit in megabytes; a full site accepts no new content
+  subscribe-others-enabled: Let the owners of views subscribe other users [default: true]
+  tier-creator-capacity: Maximum number of Creator licenses
+  tier-explorer-capacity: Maximum number of Explorer licenses
+  tier-viewer-capacity: Maximum number of Viewer licenses
+  time-zone: IANA time zone of the site, for example Europe/Berlin
+  use-default-time-zone: Use the time zone of the server; if false, --time-zone is needed
+  user-quota: Total number of licensed users; not valid with the ContentOnly admin mode
+  user-visibility-mode: FULL lets users see each other, LIMITED hides them [default: FULL]
+
+[site list] List the sites you can access
+[site get] Show a site
+  site-id: Site LUID (default: the current site). With --key, the site name or content URL.
+  include-usage: Also return the number of users and the storage in use
+[site create] Create a site
+[site update] Change the settings of a site
+  site-id: Site LUID (default: the current site)
+  state: Active, or Suspended to block access to the site
+[site delete] Delete a site with everything on it
+[site delete-async] Delete a site with everything on it, in the background
+[site encrypt-extracts] Encrypt every extract on the site
+[site decrypt-extracts] Decrypt every extract on the site
+[site reencrypt-extracts] Encrypt every extract on the site again with a new key
+[site data-acceleration-report] Compare the load times of accelerated workbooks with and without acceleration
+[site list-auth-configurations] List the authentication configurations of the site
+
+[user]
+  auth-setting: How the user signs in
+  email: Email address for notifications
+  identity-pool-name: Identity pool of the user, where identity pools are in use
+  idp-configuration-id: Authentication configuration of the user, from "site list-auth-configurations"
+  language: Language as an ISO 639-1 code (Tableau Cloud, API 3.28 or later)
+  locale: Locale (Tableau Cloud, API 3.28 or later)
+  name: User name; an email address on Tableau Cloud
+  site-role: Site role
+  user-id: LUID of the user
+
+[user list] List the users of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example siteRole:eq:Viewer or lastLogin:gte:2026-01-01T00:00:00Z
+[user get] Show a user
+[user add] Add a user to the site
+[user update] Change a user
+  full-name: Display name (Tableau Server only)
+  password: New password (Tableau Server only)
+[user remove] Remove a user from the site
+  map-assets-to: LUID of the user who takes over the content of the removed user
+[user import] Add the users in a CSV file to the site in a background job
+  user.authSetting: How the user signs in
+  user.idpConfigurationId: Authentication configuration of the user, from "site list-auth-configurations"
+  user.name: User name
+[user delete-from-csv] Remove the users in a CSV file from the site in a background job
+[user list-groups] List the groups of a user
+[user add-to-identity-pool] Add a user to an identity pool
+  auth-setting: Authentication configuration of the identity pool
+  identity-pool-uuid: ID of the identity pool, from "identity list-pools"
+  identity-uuid: Identifier used to match the user in the pool
+[user remove-from-identity-pool] Remove a user from an identity pool
+  identity-pool-uuid: ID of the identity pool
+[user download-credentials] Download the saved credentials of a user, encrypted for another site
+[user upload-credentials] Install credentials that were downloaded from another site
+  encrypted-keychain: Encrypted keychain from download-credentials (@FILE reads a file; repeatable)
+[user personal-space] Show the content of your personal space
+
+[group]
+  as-job: Import or synchronize an Active Directory group in the background [default: false]
+  domain-name: Domain of the Active Directory group (Tableau Server only)
+  external-user-enabled: Give the group on-demand access to embedded content (usage-based and capacity-based licenses)
+  grant-license-mode: When members receive a license: onLogin at sign-in, onSync during Active Directory synchronization
+  group-id: LUID of the group
+  minimum-site-role: Lowest site role of the members
+  name: Name of the group
+  site-role: Lowest site role of imported members
+  source: Identity source to import from, for example ActiveDirectory
+  user-id: LUID of a user; repeat for several users
+
+[group list] List the groups of the site
+[group create] Create a group, or import one from Active Directory
+[group update] Change a group, or synchronize it with Active Directory
+[group delete] Delete a group; its members keep their accounts
+[group list-users] List the members of a group
+[group add-users] Add users to a group
+[group remove-user] Remove one user from a group
+  user-id: LUID of the user
+[group remove-users] Remove several users from a group
+
+[group-set]
+  name: Name of the group set
+[group-set list] List the group sets of the site
+[group-set get] Show a group set and its groups
+[group-set create] Create a group set
+[group-set update] Rename a group set
+[group-set delete] Delete a group set; its groups remain
+[group-set add-group] Add a group to a group set
+[group-set remove-group] Remove a group from a group set
+
+[project]
+  content-permissions: Who sets the permissions of content in the project: its owners (ManagedByOwner) or the project
+  controlling-permissions-project-id: LUID of the project whose permissions control this project
+  content-type: Kind of content the default permissions apply to
+  name: Name of the project
+  owner-id: LUID of the owner
+  parent-project-id: LUID of the project that contains this one; leave it out for the top level or to keep the place
+  publish-samples: Add the sample workbooks to the project [default: false]
+
+[project list] List the projects of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example ownerName:eq:Ana or parentProjectId:eq:LUID
+[project create] Create a project
+[project update] Change or move a project
+[project delete] Delete a project with all its content
+[project list-permissions] List the permission rules of a project
+[project add-permissions] Add permission rules to a project
+[project delete-permission] Remove a permission rule from a project
+[project list-default-permissions] List the rules that new content in a project receives
+[project add-default-permissions] Add rules that new content in a project receives
+[project delete-default-permission] Remove a rule that new content in a project receives
+
+[permission]
+  content-type: Kind of content whose permissions are replaced
+  content-id: LUID of the content item
+[permission replace] Replace every permission rule of a content item
+[permission replace-default] Replace every default permission rule of a project for one kind of content
+
+[workbook]
+  name: Name of the workbook
+  project-id: LUID of the project [default: the default project]
+  show-tabs: Show the views of the workbook as tabs [default: false]
+
+[workbook list] List the workbooks of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example tags:in:[sales,emea] or createdAt:gt:2026-01-01T00:00:00Z
+[workbook list-for-user] List the workbooks a user can read or owns
+[workbook get] Show a workbook with its views and tags
+  @since: Requires API 2.0
+  key: Set to contentUrl to name the workbook by its content URL
+  workbook-id: Workbook LUID. With --key contentUrl, the workbook content URL.
+[workbook publish] Publish a workbook file
+  connection.embed: Store the credentials with the workbook
+  connection.name: User name of the connection
+  connection.oAuth: The user name belongs to an OAuth credential
+  connection.password: Password of the connection
+  connection.serverAddress: Server address of a connection without OAuth
+  connection.serverPort: Port of a connection without OAuth
+  skip-connection-check: Publish without testing the connections
+  thumbnails-user-id: LUID of the user as whom the thumbnails are rendered
+  view.hidden: Hide the view; at least one view must stay visible [default: false]
+  view.name: Name of the view
+  workbook-type: Type of a file that was uploaded earlier, twb or twbx
+[workbook update] Change, move or accelerate a workbook, or set how fresh its data must be
+  @since: Requires API 2.0; acceleration and freshness need API 3.22
+  accelerate-now: Accelerate the views as soon as possible [default: false] (retired in 2026)
+  acceleration-enabled: Turn on data acceleration for the workbook
+  description: Description (API 3.20 or later)
+  fresh-at-frequency: Refresh every Day, Week or Month at --fresh-at-time
+  fresh-at-interval: Weekday or day of the month at which data must be fresh
+  fresh-at-time: Time of the refresh as HH:MM:SS, in steps of 15 minutes
+  fresh-at-timezone: IANA time zone of --fresh-at-time [default: the time zone of the server]
+  fresh-every-frequency: Unit of --fresh-every-value
+  fresh-every-value: Number of units between two refreshes, for example 4 with Hours
+  freshness-option: Freshness policy: SiteDefault, AlwaysLive, FreshEvery (an interval) or FreshAt (a time of day)
+  include-view-acceleration-status: Also return the acceleration status of every view
+  project-id: LUID of the project to move the workbook to
+  recently-viewed: Put the workbook on the list of recently viewed content; cannot be undone
+  view-id: LUID of a view to accelerate; without it, every view
+[workbook delete] Delete a workbook
+[workbook download] Download a workbook file
+[workbook pdf] Save the views of a workbook as PDF
+  type: Page size: A3, A4, A5, B5, Executive, Folio, Ledger, Legal, Letter, Note, Quarto or Tabloid
+[workbook powerpoint] Save the views of a workbook as PowerPoint slides
+[workbook preview-image] Download the thumbnail of a workbook
+[workbook list-views] List the views of a workbook
+[workbook list-connections] List the data connections of a workbook
+[workbook update-connection] Change the server or credentials of one data connection
+[workbook update-connections] Change the server or credentials of several data connections
+  connection-id: LUID of a connection to update; repeat for several connections
+[workbook refresh] Refresh the extracts of a workbook now
+[workbook list-revisions] List the revisions of a workbook
+[workbook get-revision] Show the details of a workbook revision
+[workbook download-revision] Download an earlier revision of a workbook; use download for the current one
+[workbook update-revision] Change the notes of a workbook revision
+[workbook delete-revision] Delete a workbook revision
+[workbook list-permissions] List the permission rules of a workbook
+[workbook add-permissions] Add permission rules to a workbook
+[workbook delete-permission] Remove a permission rule from a workbook
+[workbook add-tags] Add tags to a workbook
+[workbook delete-tag] Remove a tag from a workbook
+[workbook create-extracts] Create extracts for the embedded data sources of a workbook
+  datasource-id: LUID of an embedded data source to extract
+  include-all: Extract every embedded data source; otherwise name them with --datasource-id
+[workbook delete-extracts] Delete the extracts of embedded data sources and connect them live
+  datasource-id: LUID of an embedded data source whose extract is deleted
+  include-all: Delete the extracts of every embedded data source
+[workbook downgrade-info] Show what a workbook loses when it is saved for an older Tableau version
+  product-version: Tableau version to save for, for example 2024.2
+[workbook refresh-thumbnails] Render the thumbnails of a workbook again
+[workbook download-keychain] Download the embedded credentials of a workbook, encrypted for another site
+[workbook upload-keychain] Install embedded credentials that were downloaded from another site
+[workbook validate] Check a TWB file without publishing it
+[workbook validate-and-upload] Check a TWB file and keep it as an upload
+[workbook validate-uploaded] Check a TWB file that was uploaded earlier
+
+[view]
+  type: Page size: A3, A4, A5, B5, Executive, Folio, Ledger, Legal, Letter, Note, Quarto or Tabloid
+[view list] List the views of the site
+[view get] Show a view
+[view get-by-path] Find a view by its name in web addresses
+  view-url-name: URL name of the view
+[view delete] Delete a view from its workbook
+[view data] Download the data of a view as CSV
+[view image] Save a view as an image
+[view pdf] Save a view as PDF
+[view excel] Save a view as an Excel crosstab
+[view preview-image] Download the thumbnail of a view
+[view list-permissions] List the permission rules of a view
+[view add-permissions] Add permission rules to a view
+[view delete-permission] Remove a permission rule from a view
+[view add-tags] Add tags to a view
+[view delete-tag] Remove a tag from a view
+[view list-recommendations] List the views recommended to you
+[view hide-recommendation] Stop recommending a view to you
+  view-id: LUID of the view
+[view unhide-recommendation] Allow a hidden view to be recommended to you again
+  view-id: LUID of the view
+
+[custom-view]
+  type: Page size: A3, A4, A5, B5, Executive, Folio, Ledger, Legal, Letter, Note, Quarto or Tabloid
+[custom-view list] List the custom views of the site
+  filter: Filter expression, for example ownerId:eq:LUID or workbookId:eq:LUID
+[custom-view get] Show a custom view
+[custom-view update] Rename a custom view or give it to another user
+  name: New name
+[custom-view delete] Delete a custom view
+[custom-view data] Download the data of a custom view as CSV
+[custom-view image] Save a custom view as an image
+[custom-view pdf] Save a custom view as PDF
+[custom-view list-default-users] List the users who see a custom view by default
+[custom-view set-default-users] Make a custom view the default of up to 100 users
+  user-id: LUID of a user; repeat for several users
+
+[datasource]
+  description: Description of the data source
+  name: Name of the data source
+[datasource list] List the published data sources of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example name:eq:Sales or updatedAt:gt:2026-01-01T00:00:00Z
+[datasource get] Show a data source
+[datasource publish] Publish a data source file, or append data to a published one
+  append: Add the data to an existing data source of the same name; fails if there is none [default: false]
+  connection-embed: Store the credentials with the data source
+  connection-oauth: The user name belongs to an OAuth credential
+  connection-password: Password of the connection
+  connection-username: User name of the connection
+  datasource-type: Type of a file that was uploaded earlier: hyper, tds, tdsx or tde
+  parent-datasource-url: Content URL of a published data source this one builds on; repeat for each direct parent
+  project-id: LUID of the project [default: the default project]
+  replace: Replace the data of an existing data source (2025.1 or later) [default: false]
+  use-remote-query-agent: Reach the data through Tableau Bridge (Tableau Cloud)
+[datasource update] Rename, move, certify or hand over a data source
+  enablement: Ask Data for this data source: Enabled, Disabled or SiteDefault
+  is-certified: Mark the data source as certified
+  project-id: LUID of the project to move the data source to
+[datasource delete] Delete a data source
+[datasource download] Download a data source file
+[datasource list-connections] List the connections of a data source
+[datasource update-connection] Change the server or credentials of one connection
+[datasource update-connections] Change the server or credentials of several connections
+  connection-id: LUID of a connection to update; repeat for several connections
+[datasource refresh] Refresh the extract of a data source now
+[datasource update-hyper] Insert, update or delete rows in a published Hyper extract
+  @since: Requires API 3.12 (Tableau Server 2021.2)
+  actions: Batch of insert, update, upsert, replace or delete actions
+[datasource update-hyper-connection] Insert, update or delete rows in one connection of a Hyper data source
+  @since: Requires API 3.12 (Tableau Server 2021.2)
+  actions: Batch of insert, update, upsert, replace or delete actions
+[datasource list-revisions] List the revisions of a data source
+[datasource get-revision] Show the details of a data source revision
+[datasource download-revision] Download an earlier revision of a data source
+[datasource update-revision] Change the notes of a data source revision
+[datasource delete-revision] Delete a data source revision
+[datasource list-permissions] List the permission rules of a data source
+[datasource add-permissions] Add permission rules to a data source
+[datasource delete-permission] Remove a permission rule from a data source
+[datasource add-tags] Add tags to a data source
+[datasource delete-tag] Remove a tag from a data source
+[datasource create-extract] Create an extract for a data source with a live connection
+[datasource delete-extract] Delete the extract of a data source and connect it live
+[datasource download-keychain] Download the embedded credentials of a data source, encrypted for another site
+[datasource upload-keychain] Install embedded credentials that were downloaded from another site
+
+[work-copy]
+  datasource-id: LUID of the published data source
+  work-copy-id: LUID of the work copy
+[work-copy create] Start editing a published data source in a work copy
+[work-copy get] Show the elements of a work copy
+[work-copy get-datasource] Show the elements of a published data source
+[work-copy add-elements] Add elements to a work copy
+[work-copy update-elements] Change elements of a work copy
+[work-copy delete-elements] Delete elements from a work copy
+[work-copy publish] Publish a work copy as a data source
+  description: Description of the published data source
+  name: Name of the published data source; must not be blank
+
+[flow]
+  connection.embed: Store the credentials with the flow
+  connection.embedPassword: Store the password with the connection
+  connection.id: LUID of the connection
+  connection.name: User name of the connection
+  connection.oAuth: The user name belongs to an OAuth credential
+  connection.password: Password of the connection
+  connection.serverAddress: Server address of the connection
+  connection.serverPort: Port of the connection
+  connection.userName: User name of the connection
+  flow-id: LUID of the flow
+  flow-parameter-spec.overrideValue: Value for this run; needed when the parameter is required
+  flow-parameter-spec.parameterId: ID of a flow parameter
+[flow list] List the flows of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example name:eq:Cleanup or createdAt:gt:2026-01-01T00:00:00Z
+[flow list-for-user] List the flows a user can read or owns
+[flow get] Show a flow with its output steps
+[flow publish] Publish a flow file
+  flow-type: Type of a file that was uploaded earlier, tfl or tflx
+  name: Name of the flow
+[flow update] Move a flow to another project or owner
+  project-id: LUID of the project to move the flow to
+[flow update-owner] Give a flow to another user
+  user-id: LUID of the new owner
+[flow delete] Delete a flow
+[flow download] Download a flow file
+[flow list-connections] List the connections of a flow
+[flow update-connection] Change the server or credentials of one connection
+[flow update-connections] Change the server or credentials of several connections
+[flow list-permissions] List the permission rules of a flow
+[flow add-permissions] Add permission rules to a flow
+[flow delete-permission] Remove a permission rule from a flow
+[flow run] Run a flow now
+  flow-output-step-id: ID of an output step to run; without it, every step
+  flow-output-step-ids: IDs of the output steps to run, separated by commas; without them, every step
+  flow-run-mode: Run mode, full or incremental [default: full]
+  run-mode: Run mode: full or incremental
+[flow list-runs] List past and current flow runs
+  filter: Filter by userId, flowId, progress, startedAt or completedAt, for example flowId:eq:LUID
+[flow get-run] Show the status of a flow run
+[flow cancel-run] Cancel a flow run
+[flow list-tasks] List the scheduled flow tasks of the site
+[flow get-task] Show a scheduled flow task
+[flow run-task] Run a scheduled flow task now
+[flow create-task] Schedule a flow (Tableau Cloud)
+[flow add-to-schedule] Add a flow to a server schedule
+  schedule-id: LUID of a schedule of type Flow
+[flow download-keychain] Download the embedded credentials of a flow, encrypted for another site
+[flow upload-keychain] Install embedded credentials that were downloaded from another site
+
+[virtual-connection]
+  name: Name of the virtual connection
+[virtual-connection list] List the virtual connections of the site
+[virtual-connection get] Show the definition of a virtual connection as JSON
+[virtual-connection publish] Publish a virtual connection
+  content: Definition as JSON, as returned by get
+  owner-id: LUID of the owner [default: the signed-in user]
+  project-id: LUID of the project [default: the default project]
+  publish-as-draft: Save a JSON definition as a draft instead of putting it into use [default: true]
+[virtual-connection update] Rename, move, certify or hand over a virtual connection
+  is-certified: Mark the virtual connection as certified
+[virtual-connection delete] Delete a virtual connection
+[virtual-connection download] Download a virtual connection file
+[virtual-connection list-revisions] List the revisions of a virtual connection
+[virtual-connection get-revision] Show a revision of a virtual connection as JSON
+[virtual-connection list-connections] List the database connections of a virtual connection
+[virtual-connection update-connection] Change the server or credentials of a database connection
+[virtual-connection refresh] Refresh the extracts of a virtual connection now
+[virtual-connection delete-extracts] Delete the extracts of a virtual connection
+[virtual-connection list-permissions] List the permission rules of a virtual connection
+[virtual-connection add-permissions] Add permission rules to a virtual connection
+[virtual-connection delete-permission] Remove a permission rule from a virtual connection
+[virtual-connection add-tags] Add tags to a virtual connection
+[virtual-connection delete-tag] Remove a tag from a virtual connection
+[virtual-connection add-to-schedule] Add the extracts of a virtual connection to a server schedule
+  starting-item-id: LUID of a table to refresh; repeat for several tables
+  transaction-level: After a failure, DATABASE updates no table and TABLE skips only the failed one [default: DATABASE]
+
+[file-upload initiate] Start an upload in parts
+[file-upload append] Send one part of an upload
+  sequence-id: Position of the part among all parts
+  upload-session-id: ID of the upload, from initiate
+
+[favorite]
+  user-id: LUID of the user
+[favorite list] List the favorites of a user
+[favorite add-workbook] Add a workbook to the favorites of a user
+[favorite add-view] Add a view to the favorites of a user
+[favorite add-datasource] Add a data source to the favorites of a user
+[favorite add-flow] Add a flow to the favorites of a user
+[favorite add-project] Add a project to the favorites of a user
+[favorite add-metric] Add a legacy metric to the favorites of a user
+[favorite delete-workbook] Remove a workbook from the favorites of a user
+[favorite delete-view] Remove a view from the favorites of a user
+[favorite delete-datasource] Remove a data source from the favorites of a user
+[favorite delete-flow] Remove a flow from the favorites of a user
+[favorite delete-project] Remove a project from the favorites of a user
+[favorite organize] Change the order of the favorites of a user
+  move.favoriteId: LUID of the favorite to move
+  move.favoriteIdMoveAfter: LUID of the favorite it is placed after
+  move.favoriteType: Kind of the favorite to move
+  move.favoriteTypeMoveAfter: Kind of the favorite it is placed after
+
+[subscription]
+  attach-image: Attach the views as PNG images; the default if nothing is attached
+  attach-pdf: Attach the views as a PDF file
+  content-id: LUID of the workbook or view
+  content-type: Whether --content-id is a Workbook or a View
+  custom-view-id: LUID of a custom view to send instead of the original view
+  message: Text of the email
+  page-orientation: Orientation of the PDF pages, Portrait or Landscape [default: Portrait]
+  page-size-option: PDF page size: A3, A4, A5, B5, Executive, Folio, Ledger, Legal, Letter, Note, Quarto or Tabloid
+  schedule-id: LUID of the server schedule (Tableau Server)
+  send-if-view-empty: Also send the email when the view has no data [default: true]
+  subject: Subject of the email
+  suspended: Pause the subscription [default: false]
+  user-id: LUID of the recipient, who needs an email address
+[subscription list] List the subscriptions of the site
+  @since: Requires API 2.3 on Tableau Server, API 3.20 on Tableau Cloud
+[subscription get] Show a subscription
+  @since: Requires API 2.3 on Tableau Server, API 3.20 on Tableau Cloud
+[subscription create] Send a workbook or view to a user by email on a schedule
+[subscription update] Change a subscription
+[subscription delete] Delete a subscription
+
+[alert]
+  data-alert-id: LUID of the alert
+  subject: Name of the alert
+[alert list] List the data-driven alerts of the site
+[alert get] Show a data-driven alert and its recipients
+[alert create] Create a data-driven alert
+  alert-condition: How the value is compared with --alert-threshold
+  alert-threshold: Value that triggers the alert
+  custom-view-id: LUID of the custom view the alert is based on
+  device: Device layout of the email [default: the layout of the view]
+  frequency: How often the condition is checked; Once sends a single alert
+  view-id: LUID of the view the alert is based on
+  visibility: Who sees the alert: private for you alone, public for everyone who can open the view
+  worksheet-name: Worksheet with the value; for a dashboard, the sheet inside it
+[alert update] Change a data-driven alert
+  frequency: How often the condition is checked
+  public: Let everyone who can open the view see the alert and join it
+[alert delete] Delete a data-driven alert
+[alert add-user] Add a recipient to a data-driven alert
+  user-id: LUID of the user to add to the alert
+[alert delete-user] Remove a recipient from a data-driven alert
+  user-id: LUID of the user to remove from the alert
+
+[schedule]
+  execution-order: Run the tasks at the same time (Parallel) or one after the other (Serial)
+  name: Name of the schedule
+  priority: Priority of the tasks from 1 (first) to 100 (last)
+  type: Kind of tasks on the schedule
+[schedule list] List the schedules of the server
+[schedule get] Show a server schedule
+[schedule create] Create a server schedule
+[schedule update] Change a server schedule
+  state: Active or Suspended
+[schedule delete] Delete a server schedule
+[schedule batch-update-state] Activate or suspend several server schedules
+  schedule-id: LUID of a schedule; repeat for several schedules
+  state: active or suspended
+  update-all: Change every schedule of the server and ignore --schedule-id
+[schedule list-extract-refreshes] List the extract refreshes on a server schedule
+[schedule add-workbook] Add the extract refresh of a workbook to a server schedule
+  @since: Requires API 2.8 (Tableau Server 10.5)
+[schedule add-workbook-acceleration] Add the data acceleration of a workbook to a server schedule
+  @since: Requires API 3.8 to 3.15
+[schedule add-datasource] Add the extract refresh of a data source to a server schedule
+
+[task]
+  starting-item-id: LUID of a table of the virtual connection to refresh fully; repeat for several tables
+  table-id: LUID of a table of the virtual connection to refresh incrementally; repeat for several tables
+  task-id: LUID of the task
+  transaction-level: After a failure, DATABASE updates no table and TABLE skips only the failed one [default: DATABASE]
+  datasource-id: LUID of the data source to refresh
+  workbook-id: LUID of the workbook to refresh
+  virtual-connection-id: LUID of the virtual connection to refresh
+[task list-extract-refreshes] List the extract refresh tasks of the site
+[task get-extract-refresh] Show an extract refresh task
+[task create-extract-refresh] Schedule an extract refresh (Tableau Cloud)
+  type: FullRefresh or IncrementalExtract
+[task update-extract-refresh] Change a scheduled extract refresh (Tableau Cloud)
+  type: FullRefresh or IncrementalRefresh
+[task delete-extract-refresh] Delete an extract refresh task
+[task run-extract-refresh] Run an extract refresh task now
+[task list-linked] List the linked tasks of the site
+[task get-linked] Show a linked task and its steps
+[task run-linked] Run a linked task now
+[task list-data-acceleration] List the data acceleration tasks of the site
+[task delete-data-acceleration] Delete a data acceleration task
+  data-acceleration-id: LUID of the task
+
+[job list] List the background jobs of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example status:eq:Failed
+[job get] Show the status of a background job
+[job cancel] Cancel a background job
+
+[webhook]
+  event: Event that triggers the webhook: DatasourceCreated, DatasourceDeleted, DatasourceRefreshFailed, DatasourceRefreshStarted, DatasourceRefreshSucceeded, DatasourceUpdated, FlowCompleted, LabelCreated, LabelDeleted, LabelUpdated, ViewDeleted, WorkbookCreated, WorkbookDeleted, WorkbookRefreshFailed, WorkbookRefreshStarted, WorkbookRefreshSucceeded or WorkbookUpdated
+  http-method: HTTP method of the webhook request (POST)
+  is-enabled: Send requests for this webhook [default: true]
+  name: Name of the webhook
+  status-change-reason: Why the webhook is turned off; leave it out when turning it on
+  url: Address that receives the requests; https with a valid certificate
+[webhook list] List the webhooks of the site
+[webhook get] Show a webhook
+[webhook create] Create a webhook
+[webhook update] Change a webhook
+[webhook delete] Delete a webhook
+[webhook test] Send a test request to a webhook
+
+[notification get-preferences] Show which notifications are on
+[notification update-preferences] Turn notifications on or off
+  preference.channel: email, in_app or slack
+  preference.enabled: Turn the notification on or off
+  preference.notificationType: comments, webhooks, prepflow, share, dataalerts or extractrefresh
+
+[recycle-bin]
+  content-id: LUID of the deleted item
+  content-type: workbooks, datasources, flows or projects
+[recycle-bin list] List the deleted items of one kind
+  filter: Filter by name, ownerId, deleterId, createdAt, updatedAt or path, for example name:eq:Sales
+[recycle-bin get] Show a deleted item
+[recycle-bin restore] Restore a deleted item
+  project-id: LUID of the project to restore the item to
+[recycle-bin delete] Delete an item for good
+[recycle-bin delete-all] Empty the recycle bin
+
+[collection]
+  collection-id: LUID of the collection
+  description: Description of the collection
+  page-size: Number of items per page [default: 100]
+  sort: Field to sort by
+[collection list] List collections
+  filter: Filter by ownerLuid, visibility, createdTime, updatedTime, luid, siteId or favorite
+[collection get] Show a collection
+[collection create] Create a collection
+  name: Name of the collection; a number is added if you already use the name
+[collection batch-update] Change several collections
+  item.description: New description
+  item.luid: LUID of the collection
+  item.name: New name
+  item.ownerLuid: LUID of the new owner
+[collection batch-delete] Delete several collections
+  collection-id: LUID of a collection to delete; repeat for several collections
+[collection delete] Delete a collection; its items remain
+[collection list-items] List the items of a collection
+  filter: Filter by ownerLuid, title, createdTime, modifiedTime, luid, type or favorite
+[collection add-items] Add items to a collection
+  item.contentLuid: LUID of the item
+  item.contentName: Name of the item
+  item.contentType: Kind of the item
+[collection remove-items] Remove items from a collection
+  item.contentLuid: LUID of the item
+  item.contentName: Name of the item
+  item.contentType: Kind of the item
+[collection reorder-items] Change the order of the items of a collection
+  move.itemId: LUID of the item to move
+  move.itemIdToMoveAfter: LUID of the item it is placed after
+  move.itemType: Kind of the item to move
+  move.itemTypeToMoveAfter: Kind of the item it is placed after
+[collection list-permissions] List the permission rules of a collection
+[collection add-permissions] Add permission rules to a collection
+[collection delete-permission] Remove a permission rule from a collection
+
+[content search] Search the content of the site
+  filter: Filter as FIELD:OPERATOR:VALUE, for example type:eq:workbook
+  limit: Number of items per page [default: 10]
+  order-by: Sort by popularity, for example hitsTotal:desc
+  page: Page to return; a search returns at most 2,000 items
+  terms: Words to search for
+[content suggest] Suggest content while a search is typed
+  filter: Kind of content to suggest, for example type:eq:workbook
+  limit: Number of suggestions [default: 10]
+  recents-luids: LUIDs of recently used items to rank higher, separated by commas
+  terms: Beginning of the search
+[content usage] Show how often an item is used
+  content-type: Kind of content in the plural, for example workbooks, flows or datasources
+[content batch-usage] Show how often several items are used
+  item.luid: LUID of the item
+  item.type: Kind of the item, for example workbook, flow or datasource
+[content recent] List the workbooks and views you created, changed or opened last
+
+[tag]
+  content.contentType: Kind of the item
+  content.id: LUID of the item
+[tag batch-add] Add tags to several items
+  tag: Tag to apply to every content item; repeatable
+[tag batch-delete] Remove tags from several items
+  tag: Tag to remove from every content item; repeatable
+
+[label]
+  active: Show the label [default: true]
+  categories: Label categories, separated by commas, for example warning,certification
+  category: Category of the label value; cannot be changed later
+  content.contentType: database, table, column, datasource, flow, virtualconnection or virtualconnectiontable
+  content.id: LUID of the asset
+  elevated: Give the label high visibility [default: false]
+  value: Label value, for example certification, warning, deprecated, stale, maintenance or sensitive_data
+[label get] Show a label
+[label list] List the labels on assets
+[label update] Change a label
+  value: Label value; must belong to the same category
+[label set] Attach a label to assets, or change it
+[label delete] Delete a label
+[label delete-from-content] Remove labels from assets
+[label list-values] List the label values of the site
+  categories: Only this category, for example warning, certification or sensitivity
+  is-internal: Only the values that Tableau uses for monitoring, or only the others
+[label get-value] Show a label value
+  label-value-name: Name of the label value
+[label set-value] Create a label value, or change an existing one
+  description: Description, up to 500 characters; always needed
+  name: Name of the label value
+[label update-value] Change a label value
+  description: Description, up to 500 characters
+  label-value-name: Current name of the label value
+  name: New name
+[label delete-value] Delete a label value
+  label-value-name: Name of the label value
+[label list-categories] List the label categories of the site
+[label create-category] Create a label category
+  description: Description, up to 500 characters; always needed
+  name: Name of the category, up to 128 characters
+[label update-category] Change a label category
+  description: Description, up to 500 characters; always needed
+  label-category-name: Current name of the category
+  name: New name
+[label delete-category] Delete a label category
+  label-category-name: Name of the category
+
+[quality-warning]
+  active: Turn it on [default: true]
+  certification-id: LUID of the certification
+  content-id: LUID of the asset
+  content-type: Kind of the asset, for example database, table, column, datasource, flow or virtualconnection
+  content.contentType: Kind of the asset, for example database, table, datasource or virtualconnection
+  content.id: LUID of the asset
+  elevated: Give the certification high visibility
+  is-active: Show the warning [default: true]
+  is-severe: Give the warning high visibility
+  severe: Give the warnings high visibility
+  type: Kind of warning: DEPRECATED, WARNING, STALE, SENSITIVE_DATA or MAINTENANCE
+[quality-warning list] List the data quality warnings of an asset. The label commands do the same on newer servers.
+[quality-warning get] Show a data quality warning
+[quality-warning add] Add a data quality warning to an asset
+[quality-warning batch-add] Add a data quality warning to several assets, or change it
+[quality-warning update] Change a data quality warning
+  type: Kind of warning: DEPRECATED, WARNING, STALE, MAINTENANCE, or SENSITIVE_DATA before 2023.3
+[quality-warning delete-by-content] Delete the data quality warnings of an asset. The label commands do the same on newer servers.
+[quality-warning delete] Delete a data quality warning
+[quality-warning batch-delete] Delete the data quality warnings of several assets. The label commands do the same on newer servers.
+[quality-warning list-certifications] List the certifications of an asset. The label commands do the same on newer servers.
+  content-type: database, table, datasource, virtualconnection or virtualconnectiontable
+[quality-warning get-certification] Show a certification. The label commands do the same on newer servers.
+[quality-warning add-certifications] Certify several assets
+  active: Show the certification [default: true]
+  type: CERTIFIED
+[quality-warning delete-certification] Delete a certification. The label commands do the same on newer servers.
+[quality-warning delete-certifications-by-content] Delete the certifications of several assets. The label commands do the same on newer servers.
+[quality-warning list-triggers] List the monitors that raise warnings for an asset
+  content-type: datasource or flow
+[quality-warning get-trigger] Show a monitor that raises warnings
+[quality-warning add-trigger] Raise a warning when an extract refresh or flow run fails
+  content-id: LUID of a content item; repeat for several items
+  content-type: datasource or flow
+  type: EXTRACT_REFRESH or FLOW_RUN
+[quality-warning update-trigger] Change a monitor that raises warnings
+  type: EXTRACT_REFRESH or FLOW_RUN
+[quality-warning delete-trigger] Delete a monitor that raises warnings
+[quality-warning delete-triggers-by-content] Delete the monitors of several assets
+  content-id: LUID of a content item; repeat for several items
+  content-type: datasource or flow
+
+[database]
+  contact-id: LUID of the contact
+  content-permissions: Who sets the permissions of the tables: their owners (ManagedByOwner) or the database (LockedToDatabase)
+  description: Description of the database
+[database list] List the databases the content of the site uses
+[database get] Show a database
+[database update] Describe or certify a database, or name a contact
+[database delete] Remove a database from the catalog
+[database move] Move databases to another project
+  action: MoveDatabaseOnly leaves the tables where they are
+  location-id: LUID of the destination project
+  location-type: PROJECT
+  resource.contentType: DATABASE
+  resource.id: LUID of the database
+[database list-permissions] List the permission rules of a database
+[database add-permissions] Add permission rules to a database
+[database delete-permission] Remove a permission rule from a database
+[database list-default-permissions] List the rules that new tables of a database receive
+[database add-default-permissions] Add rules that new tables of a database receive
+[database delete-default-permission] Remove a rule that new tables of a database receive
+[database add-tags] Add tags to a database
+[database delete-tag] Remove a tag from a database
+
+[table]
+  contact-id: LUID of the contact
+  description: Description of the table
+[table list] List the tables the content of the site uses
+[table get] Show a table
+[table update] Describe or certify a table, or name a contact
+[table delete] Remove a table from the catalog
+[table move] Move tables to another project
+  location-id: LUID of the destination project
+  location-type: PROJECT
+  resource.contentType: TABLE
+  resource.id: LUID of the table
+[table list-permissions] List the permission rules of a table
+[table add-permissions] Add permission rules to a table
+[table delete-permission] Remove a permission rule from a table
+[table add-tags] Add tags to a table
+[table delete-tag] Remove a tag from a table
+[table list-columns] List the columns of a table
+[table get-column] Show a column
+[table update-column] Change the description of a column
+  description: Description of the column
+[table delete-column] Remove a column from the catalog
+[table add-column-tags] Add tags to a column
+[table delete-column-tag] Remove a tag from a column
+
+[metadata suggest] Suggest descriptions for content
+  content.contentType: workbook, datasource or table
+  content.id: LUID of the item
+  suggestion-type: description
+[metadata lookup-databases-tables] Find the databases and tables behind a connection of a workbook or data source file
+  base64xml: The <connection> element of the file, Base64-encoded (@FILE reads a file)
+  datasource-formatted-name: Formatted name of the data source in the XML of the file
+  datasource-name: Name of the data source in the XML of the file
+  is-archived: The database is embedded in the file
+
+[pulse]
+  bundle-request: What to analyze: options and the metric
+  cadence: How often the digest is sent
+  comparisons: Periods the metric is compared with
+  datasource-goals: Goals that come from the data source
+  definition-id: LUID of the metric definition
+  description: Description of the metric definition
+  digest-metric-filter: Metrics in the digest
+  enable-sorting: Sort by metric name instead of keeping the order of the request [default: false]
+  exclude-metrics-without-followers: Leave out metrics nobody follows
+  filter: Only metrics whose name contains this text; upper and lower case are the same
+  goals: Goals of the metric
+  group-by: How the metrics are grouped
+  insights-options: Which insights are generated
+  language: Language of the texts
+  locale: Locale of numbers and dates
+  metric-id: LUID of the metric
+  metric-ids: Metric LUIDs, separated by commas
+  name: Name of the metric definition
+  now: Date to analyze as if it were today, YYYY-MM-DD or YYYY-MM-DD HH:MM:SS [default: now]
+  number-of-metrics: Number of metrics to return for each definition
+  order-by: Sort order of the results, asc or desc
+  page-size: Number of items per page
+  page-token: Page to return: next_page_token of the previous page
+  related-link.link_name: Text of the link
+  related-link.link_url: Address of the link
+  representation-options: How values are shown: number format, units and row names
+  sort-order: Order of the metrics
+  specification: Data source, measure, time dimension and filters
+  tag.value: Tag
+  time-zone: IANA time zone for the analysis [default: UTC]
+  user-id: LUID of the user [default: the signed-in user]
+  view: How much of each definition to return [default: DEFINITION_VIEW_BASIC]
+[pulse list-definitions] List metric definitions
+  metric-id: Only the definition of this metric
+  tag: Only definitions with this tag (API 3.30 or later)
+[pulse get-definition] Show a metric definition
+[pulse create-definition] Create a metric definition
+[pulse update-definition] Change a metric definition
+[pulse delete-definition] Delete a metric definition with its metrics
+[pulse batch-get-definitions] Show several metric definitions
+  definition-ids: Definition LUIDs, separated by commas
+[pulse batch-get-definitions-post] Show many metric definitions; the LUIDs are sent in the request body
+  definition-id: LUID of a definition; repeat for several definitions
+[pulse list-definition-tags] List the tags of the metric definitions
+[pulse list-metrics] List the metrics of a definition
+[pulse get-metric] Show a metric
+[pulse create-metric] Create a metric for a definition
+[pulse get-or-create-metric] Find the metric with these options, or create it
+[pulse update-metric] Change a metric
+[pulse delete-metric] Delete a metric
+[pulse batch-get-metrics] Show several metrics
+[pulse batch-get-metrics-post] Show many metrics; the LUIDs are sent in the request body
+  metric-id: LUID of a metric; repeat for several metrics
+[pulse create-metric-tag] Tag a metric for yourself
+  category: Kind of tag
+  referrer: Where the tag was set
+  value: Tag
+[pulse delete-metric-tag] Remove your tag from a metric
+  tag-id: LUID of the tag
+[pulse entitlements] Show which Pulse features the site is licensed for
+[pulse list-followed-metrics-groups] List the metrics you follow, in groups
+[pulse recommended-metrics] List metrics recommended to you
+[pulse list-subscriptions] List who follows which metric
+  metric-id: Only followers of this metric
+  user-id: Only metrics this user follows
+[pulse get-subscription] Show a metric subscription
+[pulse create-subscription] Let a user or group follow a metric
+  group-id: LUID of the group
+  user-id: LUID of the user
+[pulse batch-create-subscriptions] Let several users and groups follow a metric
+  follower.group_id: LUID of a group
+  follower.user_id: LUID of a user
+[pulse batch-get-subscriptions] Show several metric subscriptions
+  subscription-ids: Comma-separated subscription LUIDs
+[pulse batch-get-follower-counts] Count the followers of metrics
+  metric-ids: Metric LUIDs, separated by commas; without them, every metric
+[pulse delete-subscription] Stop a user or group from following a metric
+[pulse get-preferences] Show the Pulse preferences of a user: channels, digest, grouping and sorting
+[pulse update-preferences] Change the Pulse preferences of a user: channels, digest, grouping and sorting
+  channel-preference.channel: Where the digest is sent
+  channel-preference.status: Turn the channel on or off
+[pulse list-alerts] List the alerts of the site
+[pulse insight-ban] Generate the insight about the current value of a metric
+[pulse insight-basic] Generate the basic set of insights for a metric
+[pulse insight-breakdown] Generate insights that break a metric down by its dimensions
+[pulse insight-detail] Generate the insights of the detail page of a metric
+[pulse insight-exploration] Generate the insights for exploring a metric
+[pulse insight-springboard] Generate the insights of the overview page
+[pulse insight-brief] Answer a question about metrics in a short text
+  messages: Conversation with the question and the metrics it is about
+[pulse measurement-periods] List the periods a metric definition can be measured over
+  input: Metric definition to examine
+[pulse metric-card-image] Render the card of a metric as an image
+  height: Height of the image in pixels
+  input: Data of the card
+  language: Language code of the texts
+  locale: Locale code of numbers and dates
+  scale: Scale the image by CSS pixels or device pixels
+  theme: Light or dark colors
+  width: Width of the image in pixels
+
+[knowledge]
+  context-id: ID of the business preference
+  graph-id: ID of the graph [default: the active graph of the site]
+  is-global: Only preferences that apply to the whole graph, or only the others
+  kind: Reserved; has no effect yet
+  limit: Reserved; has no effect yet
+  name: Display name [default: generated]
+  node-id: ID of the node
+  query: Reserved; has no effect yet
+  statement.id: ID of a stored statement; only for updates
+  statement.statement: Text, 5-1000 characters
+  target-node-id: Reserved; requests that set it are rejected
+[knowledge list-graphs] List the knowledge graphs of the site
+[knowledge search-nodes] Find nodes of the graph by meaning
+  limit: Number of matches, 1-100 [default: 10]
+  node-type: Only nodes of this type, for example FIELD or PDS
+  query: Text to search for; also finds names with a similar meaning
+  scope-id: Only this data source with its tables and fields
+  threshold: Lowest score of a match, 0-1
+[knowledge get-node] Show a node
+  include-children: Also return the nodes below it [default: true]
+[knowledge lineage] Show where a node gets its data from
+[knowledge impact] Show what depends on a node
+[knowledge search-edges] List the edges of a node
+  direction: Only edges that leave the node (outgoing) or reach it (incoming)
+  edge-type: Only edges of this type, for example LINEAGE or DEPENDS_ON
+  node-id: ID of the node; takes precedence over --query
+  query: Text that identifies the node if --node-id is missing
+[knowledge search-sources] List the sources of the graph
+  node-type: Only sources of this type, for example PDS or WORKBOOK
+[knowledge suggestions] Suggest how to improve the graph
+  limit: Number of suggestions
+  pds-id: Only this published data source
+  severity: Only suggestions of this severity
+  type: Only suggestions of this type
+[knowledge search-contexts] List business preferences
+[knowledge search-node-contexts] List the business preferences of a node
+[knowledge create-context] Create a business preference
+  is-global: Must be true: preferences apply to the whole graph
+[knowledge update-context] Change a business preference; new statements replace the stored ones
+  is-global: Leave it out: preferences always apply to the whole graph
+  name: New display name
+[knowledge delete-context] Delete a business preference
+
+[bridge]
+  domain: Domain the rule applies to, for example example.com
+  existing-domain-name: Domain, for example example.com
+  new-pool-id: UUID of the pool
+  pool-id: UUID of the pool
+  project-id: LUID of a project; repeat for several projects
+[bridge list-clients] List Bridge clients
+  only-default-pool: Only clients in the default pool; not with --pool-id or --only-unassigned
+  only-unassigned: Only clients without a pool; not with --pool-id or --only-default-pool
+  pool-id: Only clients in this pool; not with --only-default-pool or --only-unassigned
+[bridge get-client] Show a Bridge client
+[bridge move-client] Move a Bridge client to another pool
+[bridge delete-client] Delete a Bridge client
+[bridge list-pools] List Bridge pools
+[bridge create-pool] Create a Bridge pool
+  name: Name of the pool, up to 80 characters
+[bridge update-pool] Rename a Bridge pool
+  name: New name, up to 80 characters
+[bridge delete-pool] Delete a Bridge pool with its domains
+[bridge list-domains] List the domains and the pools that serve them
+[bridge add-domain] Let a pool serve a domain
+[bridge rename-domain] Change the name of a domain
+  existing-domain-name: Current name of the domain
+  new-domain-name: New name; must not be in use
+[bridge reassign-domain] Let another pool serve a domain
+[bridge block-domain] Block a domain, or allow it again
+  is-blocked: true blocks the domain, false allows it again
+[bridge delete-domain] Remove a domain
+[bridge list-routing-rules] List routing rules
+[bridge get-routing-rule] Show a routing rule
+[bridge create-routing-rule] Create a rule that allows or blocks a domain
+  is-blocked: true creates a block rule, false an allow rule; always needed
+  pool-id: UUID of the pool; only for allow rules, which need it
+[bridge update-routing-rule] Change a routing rule
+  pool-id: UUID of the pool; only for allow rules, which need it
+[bridge delete-routing-rule] Delete a routing rule
+[bridge add-routing-rule-projects] Add projects to those an allow rule is limited to
+[bridge remove-routing-rule-projects] Remove projects from those an allow rule is limited to
+
+[connected-app]
+  client-id: Client ID of the connected app
+  domain-safelist: Domains that may embed content
+  eas-id: ID of the authorization server
+  enabled: Accept tokens of the connected app [default: false]
+  issuer-url: Issuer URL or entity ID of the identity provider
+  jwks-uri: Address of the JSON web key set
+  legacy-project-id: Single project LUID for API 3.21 and earlier; use --project-id otherwise
+  name: Name of the connected app
+  project-id: LUID of a project the app may show; repeat for several projects
+  secret-id: ID of the secret
+  unrestricted-embedding: Allow embedding on every domain
+[connected-app list] List connected apps
+[connected-app get] Show a connected app
+[connected-app create] Create a connected app
+[connected-app update] Change a connected app
+[connected-app delete] Delete a connected app
+[connected-app get-secret] Show a secret of a connected app
+[connected-app create-secret] Create a secret for a connected app
+[connected-app delete-secret] Delete a secret of a connected app
+[connected-app list-eas] List the registered external authorization servers
+[connected-app get-eas] Show an external authorization server
+[connected-app register-eas] Register an external authorization server
+  name: Name (API 3.22 or later)
+[connected-app update-eas] Change an external authorization server
+  name: Name (API 3.22 or later)
+[connected-app delete-eas] Remove an external authorization server
+
+[oidc]
+  allow-embedded-authentication: Allow sign-in inside a frame (ignored since API 3.30)
+  authorization-endpoint: Authorization endpoint of the identity provider
+  client-authentication: How the client secret is sent: client_secret_basic or client_secret_post [default: client_secret_basic]
+  client-id: Client ID from the identity provider
+  client-secret: Client secret from the identity provider
+  custom-scope: Scopes to request, for example "openid, email, profile"
+  email-mapping: Claim with the email address [default: email]
+  enabled: Turn the configuration on or off
+  end-session-endpoint: Logout address of the identity provider, for single logout
+  essential-acr-values: Authentication context classes that sign-ins must meet
+  first-name-mapping: Claim with the first name [default: given_name]
+  full-name-mapping: Claim with the full name, for --use-full-name [default: name]
+  idp-configuration-id: ID of the configuration, from "site list-auth-configurations"
+  idp-configuration-name: Name of the configuration
+  jwks-uri: Key set address (jwks_uri) of the identity provider
+  last-name-mapping: Claim with the last name [default: family_name]
+  prompt: When the identity provider asks the user again, for example "login, consent"
+  token-endpoint: Token endpoint of the identity provider
+  use-full-name: Show the full name claim instead of first and last name [default: false]
+  userinfo-endpoint: User information endpoint of the identity provider
+  voluntary-acr-values: Authentication context classes that are preferred
+[oidc get] Show an OpenID Connect configuration
+[oidc create] Create an OpenID Connect configuration
+[oidc update] Change an OpenID Connect configuration
+[oidc remove] Turn off and remove an OpenID Connect configuration
+
+[scim]
+  idp-configuration-id: Authentication configuration the SCIM configuration belongs to
+  name: Name of the SCIM configuration
+  scim-configuration-id: ID of the SCIM configuration
+[scim list] List SCIM configurations
+[scim get] Show a SCIM configuration
+[scim create] Create a SCIM configuration
+[scim update] Change a SCIM configuration
+[scim delete] Delete a SCIM configuration
+[scim create-token] Create a token for the identity provider
+[scim delete-token] Delete the token of a SCIM configuration
+
+[identity]
+  auth-type: Kind of authentication
+  auth-type-instance: ID of the authentication configuration, from list-auth-configurations
+  client-authentication: How the client secret is sent to the token endpoint
+  client-id: Client ID from the identity provider
+  client-secret: Client secret from the identity provider
+  config-url: Address of the discovery document of the identity provider
+  configuration-id: ID of the authentication configuration
+  connection-timeout: Seconds to wait for a connection to the identity provider
+  custom-scope: Scopes to request
+  description: Description shown on the sign-in page
+  display-name: Display name of the identity store
+  enable-slo: Use single logout (API 3.27 or later)
+  essential-acr-values: Authentication context classes that sign-ins must meet
+  id-claim: Claim with the user ID
+  identity-store-instance: ID of the identity store, from list-stores
+  iframed-idp-enabled: Show the sign-in page in a frame; the identity provider must allow it
+  ignore-domain: Drop the domain when the email address is the user name
+  ignore-jwk: Skip key validation for identity providers without support for it
+  is-enabled: Offer the pool at sign-in [default: true]
+  name: Unique name
+  pool-id: ID of the identity pool
+  prompt: When the identity provider asks the user again
+  read-timeout: Seconds to wait for an answer of the identity provider
+  store-id: ID of the identity store
+  username-claim: Claim with the user name
+  voluntary-acr-values: Authentication context classes that are preferred
+[identity list-pools] List identity pools
+[identity get-pool] Show an identity pool
+[identity create-pool] Create an identity pool
+[identity update-pool] Change an identity pool
+[identity delete-pool] Delete an identity pool. Move its users to another pool first.
+[identity list-stores] List identity stores
+[identity create-store] Create a local identity store
+  type: 0 for a local identity store, the only kind that can be created
+[identity delete-store] Delete an identity store
+[identity list-auth-configurations] List the authentication configurations of the server
+[identity create-auth-configuration] Create an OpenID Connect configuration for identity pools
+[identity update-auth-configuration] Change an authentication configuration. Send every setting, not only the changed ones.
+[identity delete-auth-configuration] Delete an authentication configuration
+
+[ad-domain list] List the Active Directory domains of the server
+[ad-domain update] Change the name or short name of an Active Directory domain
+  domain-id: Number of the domain, from list
+  name: New full domain name
+  short-name: New short name
+
+[mobile get-server-settings] Show the mobile security settings of the server
+[mobile get-site-settings] Show the mobile security settings of the site
+[mobile update-site-settings] Change the mobile security settings of the site
+  setting.enabled: Turn the check on or off
+  setting.name: Check, for example mobile.security.jailbreak_detection or mobile.security.max_offline
+
+[mcp]
+  setting.key: Name of the setting
+  setting.value: Value of the setting
+[mcp get-settings] Show the Tableau MCP settings of the site
+[mcp create-settings] Replace all Tableau MCP settings of the site
+[mcp update-settings] Change the Tableau MCP settings of the site
+  setting.value: Value of the setting; without it, the setting is removed
+
+[embedding get-settings] Show where views of the site may be embedded
+[embedding update-settings] Choose where views of the site may be embedded
+  allow-list: Domains that may embed views when embedding is restricted
+  unrestricted-embedding: Allow embedding on every domain
+
+[custom-domain]
+  custom-domain: Domain name of the site
+  status: Progress of the setup
+  tls-certificate: TLS certificate in PEM format (@FILE reads a file)
+  tls-certificate-private-key: Private key of the TLS certificate in PEM format (@FILE reads a file)
+[custom-domain get] Show the custom domain of the site
+[custom-domain get-settings] Show the custom domain settings of the site
+[custom-domain create-settings] Set up a custom domain for the site
+[custom-domain update-settings] Change the custom domain settings of the site
+[custom-domain delete-settings] Remove the custom domain of the site
+
+[extension]
+  allow-trusted: Run the kinds of extensions chosen below without a safe list entry
+  block-list: Address of an extension to block, for example https://blocked.example; repeatable
+  extensions-enabled: Allow extensions on the site
+  include-partner-built: Trust extensions of partners; needs --allow-trusted
+  include-sandboxed: Trust sandboxed extensions, which cannot reach the web; needs --allow-trusted
+  include-tableau-built: Trust extensions by Tableau; needs --allow-trusted
+  safe-list.fullDataAllowed: Let the extension read the underlying data
+  safe-list.promptNeeded: Ask users before the extension runs
+  safe-list.url: Address of the extension
+  use-default-setting: Use the default settings of the server
+[extension get-server-settings] Show the extension settings of the server
+[extension update-server-settings] Change the extension settings of the server
+  extensions-globally-enabled: Allow extensions on the server
+[extension get-site-settings] Show the extension settings of the site
+[extension update-site-settings] Change the extension settings of the site
+
+[analytics-extension]
+  connection-id: ID of the connection
+  connection-name: Name of the connection
+  connection-type: Kind of service
+  host: Host name of the service
+  is-auth-enabled: The service asks for a user name and password; always true on Tableau Cloud
+  is-ssl-enabled: Use an encrypted connection; always true on Tableau Cloud
+  password: Password for the service; always needed on Tableau Cloud
+  port: Port of the service
+  username: User name for the service; always needed on Tableau Cloud
+[analytics-extension get-server-settings] Show whether analytics extensions are on for the server
+[analytics-extension update-server-settings] Turn analytics extensions on or off for the server
+  enabled: Enable analytics extensions on the server
+[analytics-extension get-site-settings] Show whether analytics extensions are on for the site
+[analytics-extension update-site-settings] Turn analytics extensions on or off for the site
+  enabled: Enable analytics extensions on the site
+[analytics-extension list-connections] List the analytics extension connections of the site
+[analytics-extension get-connection] Show an analytics extension connection
+[analytics-extension add-connection] Connect the site to an analytics service such as TabPy or Rserve
+[analytics-extension update-connection] Change an analytics extension connection
+[analytics-extension delete-connection] Delete an analytics extension connection
+[analytics-extension list-workbook-connections] List the connections a workbook can use
+[analytics-extension get-workbook-connection] Show the connection a workbook uses
+[analytics-extension set-workbook-connection] Choose the connection a workbook uses
+  connection-id: LUID of the analytics extension connection to use
+[analytics-extension remove-workbook-connection] Stop a workbook from using its connection
+
+[dashboard-extension]
+  allow-full-data: Let the extension read the underlying data [default: false]
+  allow-sandboxed: Allow sandboxed extensions
+  block-list-item-id: ID of the entry in the block list
+  block-list-item.block_list_item_luid: ID of the entry
+  block-list-item.url: Address of the extension
+  extensions-enabled: Allow dashboard extensions
+  prompt-needed: Ask users before the extension reads the underlying data [default: false]
+  safe-list-item-id: ID of the entry in the safe list
+  safe-list-item.allow_full_data: Let the extension read the underlying data
+  safe-list-item.prompt_needed: Ask users before the extension reads the underlying data
+  safe-list-item.safe_list_item_luid: ID of the entry
+  safe-list-item.url: Address of the extension
+  url: Address of the extension
+[dashboard-extension get-server-settings] Show the dashboard extension settings of the server
+[dashboard-extension update-server-settings] Change the dashboard extension settings of the server
+[dashboard-extension list-blocked] List the dashboard extensions blocked on the server
+[dashboard-extension get-blocked] Show a blocked dashboard extension
+[dashboard-extension block] Block a dashboard extension on the server
+[dashboard-extension unblock] Remove a dashboard extension from the block list
+[dashboard-extension get-site-settings] Show the dashboard extension settings of the site
+[dashboard-extension update-site-settings] Change the dashboard extension settings of the site
+[dashboard-extension list-allowed] List the dashboard extensions on the safe list of the site
+[dashboard-extension get-allowed] Show a dashboard extension on the safe list
+[dashboard-extension allow] Add a dashboard extension to the safe list of the site
+[dashboard-extension update-allowed] Change a dashboard extension on the safe list
+[dashboard-extension disallow] Remove a dashboard extension from the safe list
+
+[metric]
+  metric-id: LUID of the metric
+[metric list] List the legacy metrics of the site
+[metric get] Show a legacy metric
+[metric data] Download the data of a legacy metric as CSV
+[metric update] Change a legacy metric
+  name: New name
+  project-id: LUID of the project to move the metric to
+  suspended: Stop refreshing the metric [default: false]
+[metric delete] Delete a legacy metric
+
+[lens]
+  datasource-id: LUID of the data source
+  description: Description, up to 4,000 characters
+  lens-id: LUID of the lens
+  name: Name of the lens, up to 300 characters
+[lens list] List the Ask Data lenses of the site
+[lens get] Show an Ask Data lens
+[lens create] Create an Ask Data lens for a data source
+  fields: Fields of the lens [default: every suitable field]
+  is-feedback-enabled: Let users send feedback to the author
+[lens import] Create an Ask Data lens from an exported one
+  lens: Lens to import
+[lens delete] Delete an Ask Data lens
+[lens list-permissions] List the permission rules of an Ask Data lens
+[lens add-permissions] Add permission rules to an Ask Data lens
+[lens delete-permission] Remove a permission rule from an Ask Data lens

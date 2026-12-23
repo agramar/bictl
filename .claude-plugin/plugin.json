@@ -1,0 +1,9 @@
+{
+  "name": "bictl",
+  "description": "Lets agents work with Tableau Server and Tableau Cloud through the bictl command-line client (unofficial)",
+  "author": { "name": "agramar", "url": "https://github.com/agramar" },
+  "homepage": "https://github.com/agramar/bictl",
+  "repository": "https://github.com/agramar/bictl",
+  "license": "MIT",
+  "keywords": ["tableau", "tableau-server", "tableau-cloud", "rest-api", "bi"]
+}

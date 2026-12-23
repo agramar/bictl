@@ -1,0 +1,591 @@
+//! Runs the binary against a local server that behaves like Tableau.
+
+use serde_json::{json, Value};
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::{TcpListener, TcpStream},
+    path::PathBuf,
+    process::{Command, Output, Stdio},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
+};
+
+#[derive(Clone, Debug)]
+struct Received {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+    body: Vec<u8>,
+}
+
+impl Received {
+    fn header(&self, name: &str) -> &str {
+        self.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map_or("", |(_, v)| v)
+    }
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+struct Reply(u16, Vec<(&'static str, String)>, Vec<u8>);
+
+fn xml(body: &str) -> Reply {
+    Reply(
+        200,
+        vec![("Content-Type", "application/xml;charset=UTF-8".into())],
+        format!("<tsResponse xmlns=\"http://tableau.com/api\">{body}</tsResponse>").into(),
+    )
+}
+
+fn json(body: Value) -> Reply {
+    Reply(200, vec![("Content-Type", "application/json".into())], body.to_string().into())
+}
+
+type Handler = dyn Fn(&Received) -> Option<Reply> + Send + Sync;
+
+/// A server plus an empty configuration directory.
+struct Fixture {
+    url: String,
+    log: Arc<Mutex<Vec<Received>>>,
+    dir: PathBuf,
+}
+
+const TOKEN: &str = "secret-token";
+
+impl Fixture {
+    fn new(handler: impl Fn(&Received) -> Option<Reply> + Send + Sync + 'static) -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("bictl-test-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let (seen, handler): (_, Arc<Handler>) = (log.clone(), Arc::new(handler));
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (seen, handler) = (seen.clone(), handler.clone());
+                std::thread::spawn(move || serve(stream, &seen, &*handler));
+            }
+        });
+        Fixture { url, log, dir }
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_bictl"));
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("TABLEAU_")) {
+            c.env_remove(k);
+        }
+        c.args(args)
+            .env("TABLEAU_CONFIG_DIR", &self.dir)
+            .env("NO_PROXY", "127.0.0.1")
+            .current_dir(&self.dir)
+            .stdin(Stdio::null());
+        c
+    }
+
+    fn run(&self, args: &[&str]) -> Output {
+        self.command(args).output().unwrap()
+    }
+
+    fn ok(&self, args: &[&str]) -> String {
+        let out = self.run(args);
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    fn fails(&self, args: &[&str], code: i32) -> String {
+        let out = self.run(args);
+        let err = String::from_utf8(out.stderr).unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}: {err}");
+        err
+    }
+
+    fn login(&self) -> Value {
+        let mut c = self.command(&["auth", "login", "--server", &self.url, "--site", "sales", "--pat-name", "ci"]);
+        let out = c.env("TABLEAU_PAT_SECRET", "s3cret&").output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+
+    /// Requests other than sign-in.
+    fn requests(&self) -> Vec<Received> {
+        let log = self.log.lock().unwrap();
+        log.iter().filter(|r| !r.path.ends_with("/serverinfo") && !r.path.ends_with("/auth/signin")).cloned().collect()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn serve(stream: TcpStream, log: &Mutex<Vec<Received>>, handler: &Handler) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut line = String::new();
+    if reader.read_line(&mut line).unwrap_or(0) == 0 {
+        return;
+    }
+    let mut first = line.split(' ');
+    let (method, path) = (first.next().unwrap().to_string(), first.next().unwrap().to_string());
+    let mut headers = Vec::new();
+    loop {
+        let mut h = String::new();
+        reader.read_line(&mut h).unwrap();
+        match h.trim_end().split_once(": ") {
+            Some((k, v)) => headers.push((k.to_string(), v.to_string())),
+            None => break,
+        }
+    }
+    let mut r = Received { method, path, headers, body: Vec::new() };
+    r.body = vec![0; r.header("content-length").parse().unwrap_or(0)];
+    reader.read_exact(&mut r.body).unwrap();
+    log.lock().unwrap().push(r.clone());
+    let Reply(status, headers, body) = handler(&r).or_else(|| builtin(&r)).unwrap_or_else(|| {
+        let detail = format!("no handler for {} {}", r.method, r.path);
+        let body = format!(
+            "<tsResponse><error code=\"404000\"><summary>Not Found</summary><detail>{detail}</detail></error></tsResponse>"
+        );
+        Reply(404, vec![("Content-Type", "application/xml".into())], body.into())
+    });
+    let mut out = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+    headers.iter().for_each(|(k, v)| out.push_str(&format!("{k}: {v}\r\n")));
+    let mut stream = stream;
+    let _ = stream.write_all(out.as_bytes()).and_then(|()| stream.write_all(b"\r\n")).and_then(|()| stream.write_all(&body));
+}
+
+fn builtin(r: &Received) -> Option<Reply> {
+    match r.path.as_str() {
+        "/api/2.4/serverinfo" => Some(xml(
+            "<serverInfo><productVersion build=\"1\">2025.3</productVersion><restApiVersion>3.27</restApiVersion></serverInfo>",
+        )),
+        "/api/3.27/auth/signin" => Some(xml(&format!(
+            "<credentials token=\"{TOKEN}\"><site id=\"site-1\" contentUrl=\"sales\"/><user id=\"user-1\"/></credentials>"
+        ))),
+        _ => None,
+    }
+}
+
+#[test]
+fn signs_in_and_never_stores_or_prints_the_secret() {
+    let f = Fixture::new(|_| None);
+    let shown = f.login();
+    assert_eq!(shown["siteId"], "site-1");
+    assert_eq!(shown["apiVersion"], "3.27");
+    assert!(!shown.to_string().contains(TOKEN));
+    let sent = f.log.lock().unwrap().last().unwrap().text();
+    assert_eq!(
+        sent,
+        "<tsRequest><credentials personalAccessTokenName=\"ci\" personalAccessTokenSecret=\"s3cret&amp;\"><site contentUrl=\"sales\"/></credentials></tsRequest>"
+    );
+    let saved = std::fs::read_to_string(f.dir.join("sessions.json")).unwrap();
+    assert!(saved.contains(TOKEN) && !saved.contains("s3cret"));
+    assert!(f.ok(&["auth", "status"]).contains("pat:ci"));
+}
+
+#[test]
+fn lists_as_json_table_and_csv() {
+    let f = Fixture::new(|r| {
+        r.path.starts_with("/api/3.27/sites/site-1/projects?").then(|| {
+            xml("<pagination pageNumber=\"1\" pageSize=\"100\" totalAvailable=\"1\"/><projects><project id=\"p1\" name=\"매출\" writeable=\"true\"/></projects>")
+        })
+    });
+    f.login();
+    let args = ["project", "list", "--filter", "name:eq:매출 A&B", "--sort", "name:asc"];
+    let v: Value = serde_json::from_str(&f.ok(&args)).unwrap();
+    assert_eq!(v["projects"]["project"][0]["name"], "매출");
+    let r = &f.requests()[0];
+    assert_eq!(r.path, "/api/3.27/sites/site-1/projects?filter=name:eq:%EB%A7%A4%EC%B6%9C%20A%26B&sort=name:asc");
+    assert_eq!((r.header("x-tableau-auth"), r.header("accept")), (TOKEN, "application/xml"));
+    let table = f.ok(&[&args[..], &["-o", "table", "--columns", "id,name"]].concat());
+    assert_eq!(table, "id  name\n--  ----\np1  매출\n");
+    assert_eq!(f.ok(&[&args[..], &["-o", "csv", "--columns", "name"]].concat()), "name\n매출\n");
+}
+
+#[test]
+fn fetches_every_page() {
+    let f = Fixture::new(|r| {
+        let page = if r.path.contains("pageNumber=2") { 2 } else { 1 };
+        r.path.contains("/users?").then(|| {
+            xml(&format!("<pagination pageNumber=\"{page}\" pageSize=\"1\" totalAvailable=\"2\"/><users><user id=\"u{page}\" name=\"n\"/></users>"))
+        })
+    });
+    f.login();
+    let v: Value = serde_json::from_str(&f.ok(&["user", "list", "--all", "--page-size", "1"])).unwrap();
+    let ids: Vec<_> = v["users"]["user"].as_array().unwrap().iter().map(|u| u["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["u1", "u2"]);
+    assert_eq!(f.requests().len(), 2);
+}
+
+#[test]
+fn follows_page_tokens_of_pulse() {
+    let f = Fixture::new(|r| {
+        r.path.starts_with("/api/-/pulse/subscriptions").then(|| {
+            if r.path.contains("page_token=next/1") {
+                json(json!({ "subscriptions": [{ "id": "b" }], "next_page_token": "" }))
+            } else {
+                json(json!({ "subscriptions": [{ "id": "a" }], "next_page_token": "next/1" }))
+            }
+        })
+    });
+    f.login();
+    let v: Value = serde_json::from_str(&f.ok(&["pulse", "list-subscriptions", "--all"])).unwrap();
+    assert_eq!(v, json!({ "subscriptions": [{ "id": "a" }, { "id": "b" }] }));
+    assert!(f.requests()[0].header("accept").starts_with("application/vnd."));
+}
+
+#[test]
+fn stops_when_pages_repeat() {
+    let f = Fixture::new(|r| r.path.contains("/pulse/alerts").then(|| json(json!({ "alerts": [], "next_page_token": "same" }))));
+    f.login();
+    assert!(f.fails(&["pulse", "list-alerts", "--all"], 1).contains("same page twice"));
+    assert_eq!(f.requests().len(), 2);
+}
+
+#[test]
+fn publishes_a_small_file_in_one_request() {
+    let f = Fixture::new(|r| (r.method == "POST" && r.path.contains("/workbooks?")).then(|| xml("<workbook id=\"w1\"/>")));
+    f.login();
+    std::fs::write(f.dir.join("매출.twbx"), b"PK\r\n--binary\0").unwrap();
+    f.ok(&["workbook", "publish", "매출.twbx", "--project-id", "p1", "--overwrite"]);
+    let r = &f.requests()[0];
+    assert_eq!(r.path, "/api/3.27/sites/site-1/workbooks?overwrite=true");
+    let boundary = r.header("content-type").strip_prefix("multipart/mixed; boundary=").unwrap();
+    let expected = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"request_payload\"\r\nContent-Type: text/xml\r\n\r\n\
+         <tsRequest><workbook name=\"매출\"><project id=\"p1\"/></workbook></tsRequest>\r\n\
+         --{boundary}\r\nContent-Disposition: form-data; name=\"tableau_workbook\"; filename=\"upload.twbx\"\r\nContent-Type: application/octet-stream\r\n\r\n\
+         PK\r\n--binary\0\r\n--{boundary}--\r\n"
+    );
+    assert_eq!(r.text(), expected);
+}
+
+#[test]
+fn publishes_a_large_file_in_parts() {
+    let f = Fixture::new(|r| {
+        let p = r.path.as_str();
+        if p.ends_with("/fileUploads") || p.contains("/fileUploads/") {
+            Some(xml("<fileUpload uploadSessionId=\"7:ab\" fileSize=\"1\"/>"))
+        } else {
+            p.contains("/datasources?").then(|| xml("<datasource id=\"d1\"/>"))
+        }
+    });
+    f.login();
+    let data: Vec<u8> = (0..2 * 1024 * 1024 + 3).map(|i| (i % 251) as u8).collect();
+    std::fs::write(f.dir.join("Big.TDSX"), &data).unwrap();
+    f.ok(&["datasource", "publish", "Big.TDSX", "--project-id", "p1", "--chunked", "--chunk-size", "1"]);
+    let rs = f.requests();
+    let paths: Vec<_> = rs.iter().map(|r| format!("{} {}", r.method, r.path.replace("/api/3.27/sites/site-1", ""))).collect();
+    let part = "PUT /fileUploads/7%3Aab";
+    assert_eq!(paths, ["POST /fileUploads", part, part, part, "POST /datasources?datasourceType=tdsx&uploadSessionId=7:ab"]);
+    let mut sent = Vec::new();
+    for r in &rs[1..4] {
+        let start = r.body.windows(28).position(|w| w == b"application/octet-stream\r\n\r\n").unwrap() + 28;
+        let end = r.body.len() - r.header("content-type").rsplit('=').next().unwrap().len() - 8;
+        sent.extend_from_slice(&r.body[start..end]);
+        assert!(r.text().contains("name=\"request_payload\"\r\nContent-Type: text/xml\r\n\r\n\r\n--"));
+    }
+    assert!(sent == data, "the parts do not add up to the file");
+    assert!(rs[4].text().contains("<datasource name=\"Big\">") && !rs[4].text().contains("tableau_datasource"));
+}
+
+#[test]
+fn updates_hyper_data_with_a_request_id() {
+    let f = Fixture::new(|r| match r.path.as_str() {
+        p if p.contains("/fileUploads") => Some(xml("<fileUpload uploadSessionId=\"s\"/>")),
+        p if p.contains("/data?") => Some(json(json!({ "job": { "id": "j" } }))),
+        _ => None,
+    });
+    f.login();
+    std::fs::write(f.dir.join("new.hyper"), b"x").unwrap();
+    std::fs::write(f.dir.join("actions.json"), r#"[{"action":"insert","source-table":"a","target-table":"b"}]"#).unwrap();
+    f.ok(&["datasource", "update-hyper", "d1", "new.hyper", "--actions", "@actions.json"]);
+    let r = f.requests().pop().unwrap();
+    assert_eq!((r.method.as_str(), r.header("content-type")), ("PATCH", "application/json"));
+    assert_eq!(r.header("requestid").len(), 36);
+    assert_eq!(r.text(), r#"{"actions":[{"action":"insert","source-table":"a","target-table":"b"}]}"#);
+}
+
+#[test]
+fn downloads_do_not_overwrite_files() {
+    let f = Fixture::new(|r| {
+        r.path.ends_with("/content").then(|| {
+            let headers = vec![
+                ("Content-Type", "application/octet-stream".into()),
+                ("Content-Disposition", "name=\"tableau_workbook\"; filename=\"../S.twbx\"".into()),
+            ];
+            Reply(200, headers, b"\0data".to_vec())
+        })
+    });
+    f.login();
+    f.ok(&["workbook", "download", "w1"]);
+    assert_eq!(std::fs::read(f.dir.join("S.twbx")).unwrap(), b"\0data");
+    assert!(f.fails(&["workbook", "download", "w1"], 1).contains("--yes"));
+    f.ok(&["workbook", "download", "w1", "-O", "other.twbx"]);
+    assert!(f.dir.join("other.twbx").exists());
+    assert_eq!(f.run(&["workbook", "download", "w1", "-O", "-"]).stdout, b"\0data");
+}
+
+#[test]
+fn deleting_needs_confirmation() {
+    let f = Fixture::new(|r| (r.method == "DELETE").then(|| Reply(204, vec![], vec![])));
+    f.login();
+    assert!(f.fails(&["workbook", "delete", "w1"], 2).contains("--yes"));
+    assert!(f.requests().is_empty());
+    assert_eq!(f.ok(&["workbook", "delete", "w1", "--yes"]), "");
+    f.ok(&["workbook", "delete-permission", "w1", "--user-id", "u", "--capability", "Read", "--mode", "allow", "-y"]);
+    f.ok(&["label", "delete-from-content", "--content", "contentType=table,id=t", "-y"]);
+    let rs = f.requests();
+    assert_eq!(rs[1].path, "/api/3.27/sites/site-1/workbooks/w1/permissions/users/u/Read/Allow");
+    assert_eq!(rs[2].text(), "<tsRequest><contentList><content contentType=\"table\" id=\"t\"/></contentList></tsRequest>");
+}
+
+#[test]
+fn reports_errors_of_the_server() {
+    let f = Fixture::new(|r| {
+        r.path.ends_with("/views/v1").then(|| {
+            Reply(
+                401,
+                vec![],
+                b"<tsResponse><error code=\"401002\"><summary>Unauthorized</summary></error></tsResponse>".to_vec(),
+            )
+        })
+    });
+    f.login();
+    let err = f.fails(&["workbook", "get", "w9"], 1);
+    assert!(err.contains("Not Found") && err.contains("HTTP 404, code 404000"), "{err}");
+    assert!(f.fails(&["view", "get", "v1"], 3).contains("auth login"));
+    assert!(f.fails(&["workbook", "get"], 2).contains("WORKBOOK-ID"));
+}
+
+#[test]
+fn environment_credentials_sign_in_again_when_the_session_expires() {
+    let calls = AtomicUsize::new(0);
+    let f = Fixture::new(move |r| {
+        r.path.ends_with("/webhooks").then(|| match calls.fetch_add(1, Ordering::Relaxed) {
+            1 => Reply(401, vec![], vec![]),
+            _ => xml("<webhooks/>"),
+        })
+    });
+    for _ in 0..2 {
+        let mut c = f.command(&["webhook", "list"]);
+        c.env("TABLEAU_SERVER", &f.url).env("TABLEAU_SITE", "sales").env("TABLEAU_PAT_NAME", "ci").env("TABLEAU_PAT_SECRET", "x");
+        let out = c.output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    let signins = f.log.lock().unwrap().iter().filter(|r| r.path.ends_with("/signin")).count();
+    // Once at the start and once after the 401; the second command reuses the saved session.
+    assert_eq!(signins, 2);
+    assert!(f.fails(&["auth", "status"], 3).contains("not signed in"));
+}
+
+#[test]
+fn waits_for_jobs() {
+    let polls = AtomicUsize::new(0);
+    let f = Fixture::new(move |r| match r.path.as_str() {
+        p if p.ends_with("/refresh") => Some(xml("<job id=\"j1\" mode=\"Asynchronous\"/>")),
+        p if p.ends_with("/jobs/j1") => Some(match polls.fetch_add(1, Ordering::Relaxed) {
+            0 => xml("<job id=\"j1\" progress=\"0\"/>"),
+            _ => xml("<job id=\"j1\" progress=\"100\" completedAt=\"2026-01-01T00:00:00Z\" finishCode=\"1\"/>"),
+        }),
+        _ => None,
+    });
+    f.login();
+    let out = f.run(&["workbook", "refresh", "w1", "--wait"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("job j1 failed"));
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["job"]["finishCode"], 1);
+    assert_eq!(f.requests()[0].text(), "<tsRequest/>");
+}
+
+#[test]
+fn dry_run_sends_nothing_and_hides_secrets() {
+    let f = Fixture::new(|_| None);
+    let out = f.ok(&["user", "update", "u1", "--password", "hunter2", "--email", "a@b.c", "--dry-run"]);
+    assert!(out.starts_with("PUT https://SERVER/api/3.30/sites/SITE-ID/users/u1\n"), "{out}");
+    assert!(out.contains("password=\"***\"") && !out.contains("hunter2"));
+    std::fs::write(f.dir.join("a.twb"), b"x").unwrap();
+    let out = f.ok(&["workbook", "publish", "a.twb", "--connection", "serverAddress=db,password=hunter2", "--dry-run"]);
+    assert!(out.contains("[tableau_workbook: a.twb, 1 bytes]") && !out.contains("hunter2"), "{out}");
+    let out = f.ok(&["auth", "login", "--server", "x", "--username", "u", "--password", "hunter2", "--dry-run"]);
+    assert!(out.contains("https://x/api/") && !out.contains("hunter2"), "{out}");
+    std::fs::write(f.dir.join("body.xml"), "<tsRequest>\n  <user name=\"n\" password=\"hunter2\"/>\n</tsRequest>").unwrap();
+    for (args, shown) in [
+        (
+            &["workbook", "upload-keychain", "w1", "--encrypted-keychain", "hunter2"][..],
+            "<encryptedKeychain>***</encryptedKeychain>",
+        ),
+        (&["user", "upload-credentials", "u1", "--encrypted-keychain", "hunter2"], "<encryptedKeychain>***</encryptedKeychain>"),
+        (&["user", "update", "u1", "--set", "user@password=hunter2"], "<user password=\"***\"/>"),
+        (&["user", "update", "u1", "--body", "@body.xml"], "\n  <user name=\"n\" password=\"***\"/>\n"),
+        (&["user", "update", "u1", "--body", "<user password=\"hunter2\">"], "hidden"),
+        (&["api", "post", "/api/x", "--body", r#"{"a":{"client_secret":"hunter2"}}"#], r#"{"a":{"client_secret":"***"}}"#),
+    ] {
+        let out = f.ok(&[args, &["--dry-run"]].concat());
+        assert!(out.contains(shown) && !out.contains("hunter2"), "{out}");
+    }
+    assert!(f.log.lock().unwrap().is_empty());
+}
+
+/// The words of a command line, with the quotes of a POSIX shell, up to a pipe.
+fn words(line: &str) -> Vec<String> {
+    let (mut out, mut word, mut quote, mut chars) = (Vec::new(), None::<String>, None, line.chars());
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, '|') => break,
+            (None, ' ') => out.extend(word.take()),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            (Some(q), _) if c == q => quote = None,
+            (Some('"'), '\\') => word.get_or_insert_default().extend(chars.next()),
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    out.extend(word);
+    out
+}
+
+#[test]
+fn documented_examples_are_valid() {
+    let f = Fixture::new(|_| None);
+    for name in ["Sales.twbx", "orders.hyper"] {
+        std::fs::write(f.dir.join(name), b"x").unwrap();
+    }
+    std::fs::write(f.dir.join("spec.json"), "{}").unwrap();
+    std::fs::write(f.dir.join("query.json"), "{}").unwrap();
+    let docs = [
+        include_str!("../README.md"),
+        include_str!("../skills/bictl/SKILL.md"),
+        include_str!("../skills/bictl/references/recipes.md"),
+    ];
+    let mut seen = 0;
+    for line in docs.iter().flat_map(|d| d.lines()).map(str::trim).filter(|l| l.starts_with("bictl ")) {
+        let args = words(line);
+        let args: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+        // Signing in asks for a secret, and the status needs a sign-in.
+        if args[0] == "auth" {
+            continue;
+        }
+        let args: Vec<&str> = args.into_iter().filter(|a| *a != "--dry-run").chain(["--dry-run"]).collect();
+        let dry = f.run(&args);
+        assert!(dry.status.success(), "{line}\n{}", String::from_utf8_lossy(&dry.stderr));
+        seen += 1;
+    }
+    assert!(seen > 60, "only {seen} examples");
+    assert!(f.log.lock().unwrap().is_empty());
+}
+
+#[test]
+fn sends_raw_requests() {
+    let f = Fixture::new(|r| (r.path == "/api/metadata/graphql").then(|| json(json!({ "data": {} }))));
+    f.login();
+    assert_eq!(f.ok(&["api", "post", "api/metadata/graphql", "--body", r#"{"query":"{x}"}"#]), "{\n  \"data\": {}\n}\n");
+    assert_eq!(f.requests()[0].header("content-type"), "application/json");
+    f.fails(&["api", "get", "https://elsewhere.example/api"], 2);
+    let out = f.ok(&["api", "get", "/api/{api-version}/sites/{site-id}/jobs", "--param", "filter=a b", "--dry-run"]);
+    assert!(out.starts_with(&format!("GET {}/api/3.27/sites/site-1/jobs?filter=a%20b\n", f.url)), "{out}");
+}
+
+#[test]
+fn the_token_stays_on_the_server() {
+    let other = Fixture::new(|_| Some(json(json!({ "ok": true }))));
+    let target = format!("{}/moved", other.url);
+    let f = Fixture::new(move |r| r.path.contains("/webhooks").then(|| Reply(302, vec![("Location", target.clone())], vec![])));
+    f.login();
+    f.ok(&["webhook", "list"]);
+    assert_eq!(other.log.lock().unwrap()[0].header("x-tableau-auth"), "");
+    assert!(f.fails(&["webhook", "create", "--name", "n"], 1).contains("redirects to"));
+}
+
+#[test]
+fn switches_sites_and_signs_out() {
+    let f = Fixture::new(|r| match r.path.as_str() {
+        "/api/3.27/auth/switchSite" => {
+            Some(xml("<credentials token=\"second\"><site id=\"site-2\" contentUrl=\"\"/><user id=\"user-1\"/></credentials>"))
+        }
+        "/api/3.27/auth/signout" => Some(Reply(204, vec![], vec![])),
+        _ => None,
+    });
+    f.login();
+    let v: Value = serde_json::from_str(&f.ok(&["auth", "switch-site", "--content-url", ""])).unwrap();
+    assert_eq!((&v["siteId"], &v["site"]), (&json!("site-2"), &json!("")));
+    f.ok(&["auth", "logout"]);
+    assert_eq!(f.requests().last().unwrap().header("x-tableau-auth"), "second");
+    assert!(!std::fs::read_to_string(f.dir.join("sessions.json")).unwrap().contains("second"));
+    f.fails(&["webhook", "list"], 3);
+}
+
+#[test]
+fn server_info_needs_no_sign_in() {
+    let f = Fixture::new(|_| None);
+    let v: Value = serde_json::from_str(&f.ok(&["server", "info", "--server", &f.url])).unwrap();
+    assert_eq!(v["serverInfo"]["restApiVersion"], "3.27");
+    assert_eq!(f.log.lock().unwrap()[0].header("x-tableau-auth"), "");
+}
+
+#[test]
+fn a_given_token_is_used_as_is() {
+    let f = Fixture::new(|r| match r.path.as_str() {
+        "/api/3.27/sessions/current" => {
+            Some(xml("<session><site id=\"site-9\" contentUrl=\"x\"/><user id=\"user-9\" name=\"n\"/></session>"))
+        }
+        "/api/3.27/sites/site-9/favorites/user-9" => Some(xml("<favorites/>")),
+        _ => None,
+    });
+    f.ok(&["favorite", "list", "--server", &f.url, "--token", "given"]);
+    assert_eq!(f.requests().last().unwrap().header("x-tableau-auth"), "given");
+    assert!(!f.dir.join("sessions.json").exists());
+    let err = f.fails(&["favorite", "list", "--server", &f.url, "--token", "given", "--site-id", "s"], 2);
+    assert!(err.contains("user-id"), "{err}");
+}
+
+#[test]
+fn signs_in_with_every_documented_method() {
+    let site = "<site contentUrl=\"sales\"/>";
+    let user = "<user id=\"U\"/>";
+    let pat = "personalAccessTokenName=\"ci\" personalAccessTokenSecret=\"s\"";
+    let cases: [(&[&str], String); 6] = [
+        (&["--pat-name", "ci", "--pat-secret", "s"], format!("<credentials {pat}>{site}</credentials>")),
+        (&["--username", "u", "--password", "p"], format!("<credentials name=\"u\" password=\"p\">{site}</credentials>")),
+        (
+            &["--username", "u", "--password", "p", "--impersonate-user-id", "U"],
+            format!("<credentials name=\"u\" password=\"p\">{site}{user}</credentials>"),
+        ),
+        (
+            &["--pat-name", "ci", "--pat-secret", "s", "--impersonate-user-id", "U"],
+            format!("<credentials {pat}>{site}{user}</credentials>"),
+        ),
+        (&["--jwt", "eyJ"], format!("<credentials jwt=\"eyJ\">{site}</credentials>")),
+        (&["--jwt", "eyJ", "--uat"], format!("<credentials jwt=\"eyJ\" isUat=\"true\">{site}</credentials>")),
+    ];
+    for (args, expected) in cases {
+        let f = Fixture::new(|_| None);
+        f.ok(&[&["auth", "login", "--server", &f.url, "--site", "sales"], args].concat());
+        assert_eq!(f.log.lock().unwrap().last().unwrap().text(), format!("<tsRequest>{expected}</tsRequest>"));
+    }
+}
+
+#[test]
+fn every_kind_of_credentials_works_from_the_environment() {
+    let cases: [(&[(&str, &str)], &str); 4] = [
+        (&[("TABLEAU_PAT_NAME", "ci"), ("TABLEAU_PAT_SECRET", "s")], "personalAccessTokenName=\"ci\""),
+        (&[("TABLEAU_USERNAME", "u"), ("TABLEAU_PASSWORD", "p")], "name=\"u\" password=\"p\""),
+        (&[("TABLEAU_JWT", "eyJ")], "<credentials jwt=\"eyJ\">"),
+        (&[("TABLEAU_JWT", "eyJ"), ("TABLEAU_UAT", "true")], "<credentials jwt=\"eyJ\" isUat=\"true\">"),
+    ];
+    for (vars, expected) in cases {
+        let f = Fixture::new(|r| r.path.ends_with("/webhooks").then(|| xml("<webhooks/>")));
+        let mut c = f.command(&["webhook", "list", "--server", &f.url, "--site", "sales"]);
+        let out = c.envs(vars.iter().copied()).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let log = f.log.lock().unwrap();
+        let sent = log.iter().find(|r| r.path.ends_with("/signin")).unwrap().text();
+        assert!(sent.contains(expected), "{sent}");
+    }
+}

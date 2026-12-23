@@ -1,0 +1,64 @@
+mod auth;
+mod body;
+mod catalog;
+mod cli;
+mod error;
+mod exec;
+mod http;
+mod output;
+mod redact;
+mod session;
+mod xml;
+
+use catalog::Catalog;
+use error::{Error, Result};
+use serde_json::json;
+use session::Context;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let catalog = Catalog::load();
+    let matches = cli::build(&catalog).get_matches();
+    match run(&catalog, &matches) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(e.exit_code())
+        }
+    }
+}
+
+fn run(catalog: &Catalog, matches: &clap::ArgMatches) -> Result<()> {
+    let (group, m) = matches.subcommand().expect("a command is required");
+    match group {
+        "api" => return exec::api(&mut Context::new(catalog, m), m),
+        "methods" => return methods(&Context::new(catalog, m), m),
+        _ => {}
+    }
+    let (name, m) = m.subcommand().expect("a command is required");
+    let ctx = &mut Context::new(catalog, m);
+    match (group, name) {
+        ("auth", "status") => return auth::status(ctx),
+        ("auth", "logout") => return auth::logout(ctx, m),
+        ("file-upload", "upload") => return exec::upload_command(ctx, m),
+        _ => {}
+    }
+    let op = catalog.find(group, name).ok_or_else(|| Error::Usage(format!("unknown command {group} {name}")))?;
+    match (group, name) {
+        ("auth", "login") => auth::login(ctx, op, m),
+        ("auth", "switch-site") => auth::switch_site(ctx, op, m),
+        _ => exec::run(ctx, op, m),
+    }
+}
+
+fn methods(ctx: &Context, m: &clap::ArgMatches) -> Result<()> {
+    let wanted = exec::text(m, "search").unwrap_or_default().to_lowercase();
+    let list: Vec<_> = ctx
+        .catalog
+        .operations
+        .iter()
+        .filter(|o| [&o.title, &o.command(), &o.path, &o.summary].iter().any(|s| s.to_lowercase().contains(&wanted)))
+        .map(|o| json!({ "name": o.title, "command": format!("bictl {}", o.command()), "method": o.method, "path": o.path, "reference": o.doc }))
+        .collect();
+    output::value(&ctx.g, &json!({ "pagination": { "totalAvailable": list.len() }, "methods": list }))
+}

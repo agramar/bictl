@@ -1,0 +1,21 @@
+target/
+
+# Credentials
+.env
+.env.*
+!.env.example
+sessions.json
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Tableau content, which may hold company data and embedded credentials
+*.twb
+*.twbx
+*.tds
+*.tdsx
+*.tfl
+*.tflx
+*.hyper
+*.tde

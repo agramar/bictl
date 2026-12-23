@@ -1,0 +1,408 @@
+//! Builds the command line from the catalog.
+
+use crate::catalog::{Catalog, Field, FilePart, Operation};
+use clap::{builder::PossibleValuesParser, value_parser, Arg, ArgAction, Command};
+
+const AFTER_HELP: &str = "\
+Sign in once with `bictl auth login`, or set TABLEAU_SERVER, TABLEAU_SITE, TABLEAU_PAT_NAME and
+TABLEAU_PAT_SECRET. `bictl methods --search TEXT` finds the command for a REST API method.
+
+bictl is an independent open-source project. It is not affiliated with or endorsed by Salesforce or Tableau.";
+
+pub fn build(catalog: &Catalog) -> Command {
+    let mut root = Command::new("bictl")
+        .bin_name("bictl")
+        .version(env!("CARGO_PKG_VERSION"))
+        .about(format!("Unofficial command-line client for the Tableau REST API {}", catalog.api_version))
+        .after_help(AFTER_HELP)
+        .subcommand_required(true)
+        .arg_required_else_help(true)
+        .args(globals());
+    for (group, about) in &catalog.groups {
+        let mut g = Command::new(group.clone())
+            .about(about.as_str().unwrap_or_default().to_string())
+            .subcommand_required(true)
+            .arg_required_else_help(true);
+        for op in catalog.operations.iter().filter(|o| o.group == *group) {
+            g = g.subcommand(operation(op));
+        }
+        root = root.subcommand(extra(group, g));
+    }
+    root.subcommand(
+        Command::new("api")
+            .about("Send any request with the current session")
+            .long_about(
+                "Send any request with the current session.\n\n{api-version}, {site-id} and {user-id} in PATH are filled in. \
+                 Use this for APIs outside the REST API reference, such as /api/metadata/graphql.",
+            )
+            .arg(Arg::new("method").value_name("METHOD").required(true).help("GET, POST, PUT, PATCH or DELETE"))
+            .arg(
+                Arg::new("path")
+                    .value_name("PATH")
+                    .required(true)
+                    .help("Path on the server, for example api/{api-version}/sites/{site-id}/jobs"),
+            )
+            .arg(body_arg())
+            .arg(param_arg())
+            .arg(
+                Arg::new("content-type")
+                    .long("content-type")
+                    .value_name("TYPE")
+                    .help("Content type of the body [default: XML or JSON, detected]"),
+            )
+            .arg(
+                Arg::new("accept")
+                    .long("accept")
+                    .value_name("TYPE")
+                    .help("Accepted response type [default: the type of the body]"),
+            ),
+    )
+    .subcommand(
+        Command::new("methods").about("List every REST API method and its command").arg(
+            Arg::new("search")
+                .long("search")
+                .short('s')
+                .value_name("TEXT")
+                .help("Only methods whose name, command, path or summary contains TEXT"),
+        ),
+    )
+}
+
+fn globals() -> Vec<Arg> {
+    let text =
+        |id: &'static str, value: &'static str, help: &'static str| Arg::new(id).long(&id[2..]).value_name(value).help(help);
+    let flag = |id: &'static str, help: &'static str| Arg::new(id).long(&id[2..]).action(ArgAction::SetTrue).help(help);
+    vec![
+        text("g:server", "URL", "Tableau Server or Tableau Cloud address").env("TABLEAU_SERVER"),
+        text("g:site", "NAME", "Content URL of the site; empty for the default site").env("TABLEAU_SITE"),
+        text("g:site-id", "LUID", "Site to use in request paths [default: the signed-in site]").env("TABLEAU_SITE_ID"),
+        text("g:profile", "NAME", "Saved sign-in to use").env("TABLEAU_PROFILE").default_value("default"),
+        text("g:token", "TOKEN", "Use this credentials token instead of signing in").env("TABLEAU_TOKEN"),
+        text("g:api-version", "VERSION", "REST API version [default: the server's]").env("TABLEAU_API_VERSION"),
+        text("g:output", "FORMAT", "Output format")
+            .short('o')
+            .default_value("json")
+            .value_parser(PossibleValuesParser::new(["json", "table", "csv", "raw"])),
+        text("g:columns", "A,B", "Columns of table and csv output, for example id,name,project.name").value_delimiter(','),
+        text("g:out-file", "PATH", "Write the result to a file; - is standard output").short('O'),
+        text("g:timeout", "SECONDS", "How long to wait for a response")
+            .default_value("300")
+            .value_parser(value_parser!(u64).range(1..)),
+        flag("g:dry-run", "Show the request without sending it"),
+        flag("g:yes", "Do not ask for confirmation").short('y'),
+        flag("g:verbose", "Log requests to standard error").short('v'),
+        flag("g:insecure", "Accept invalid TLS certificates"),
+    ]
+    .into_iter()
+    .map(|a| a.global(true).hide_env_values(true).help_heading("Global options"))
+    .collect()
+}
+
+/// Commands that are more than one request.
+fn extra(group: &str, g: Command) -> Command {
+    match group {
+        "auth" => g
+            .mut_subcommand("logout", |c| {
+                c.arg(Arg::new("all").long("all").action(ArgAction::SetTrue).help("Sign out of every saved session"))
+            })
+            .subcommand(Command::new("status").about("Show the current sign-in")),
+        "file-upload" => g.subcommand(
+            Command::new("upload")
+                .about("Upload a whole file in parts and print its upload session ID")
+                .arg(Arg::new("file").value_name("FILE").required(true).help("File to upload"))
+                .arg(chunk_arg()),
+        ),
+        _ => g,
+    }
+}
+
+pub fn operation(op: &Operation) -> Command {
+    let mut about = op.summary.clone();
+    let only = if op.only.is_empty() { String::new() } else { format!("{} only", op.only) };
+    for note in [&op.version, &only, &op.retired] {
+        if !note.is_empty() {
+            about.push_str(&format!("\n\n{note}"));
+        }
+    }
+    if !op.errata.is_empty() {
+        about.push_str(&format!("\n\nDocumentation note: {}", op.errata));
+    }
+    let mut after = format!("API method: {}\nRequest:    {} {}", op.title, op.method, op.path);
+    if !op.scopes.is_empty() {
+        after.push_str(&format!("\nJWT scope:  {}", op.scopes.join(", ")));
+    }
+    after.push_str(&format!("\nReference:  {}", op.doc));
+
+    let mut short = first_sentence(&op.summary);
+    if !op.retired.is_empty() {
+        short.push_str(&format!(" [{}]", op.retired));
+    } else if !op.only.is_empty() {
+        short.push_str(&format!(" [{}]", op.only));
+    }
+    let mut c = Command::new(op.name.clone()).about(short).long_about(about).after_help(after);
+
+    for p in &op.params {
+        if p.name.starts_with("grantee-") || p.name.starts_with("capability-") {
+            continue;
+        }
+        let id = format!("p:{}", p.name);
+        let default = match p.default.as_str() {
+            "me" => " [default: the signed-in user]",
+            "site" => " [default: the signed-in site]",
+            _ => "",
+        };
+        let help = describe(&p.desc, &p.values, &human(&p.name)) + default;
+        if op.is_positional(p) {
+            c = c.arg(Arg::new(id).value_name(p.name.to_uppercase()).required(p.default.is_empty()).help(help));
+        } else if p.default != "site" {
+            c = c.arg(Arg::new(id).long(p.name.clone()).value_name("LUID").help(help));
+        }
+    }
+    if op.has_grantee() {
+        c = c
+            .arg(Arg::new("user").long("user-id").value_name("LUID").help("User whose permission is removed"))
+            .arg(Arg::new("group").long("group-id").value_name("LUID").help("Group whose permission is removed"))
+            .group(clap::ArgGroup::new("grantee").args(["user", "group"]).required(true))
+            .arg(
+                Arg::new("capability")
+                    .long("capability")
+                    .value_name("NAME")
+                    .required(true)
+                    .help("Capability, for example Read, Write or ExportData"),
+            )
+            .arg(
+                Arg::new("mode")
+                    .long("mode")
+                    .value_name("Allow|Deny")
+                    .required(true)
+                    .ignore_case(true)
+                    .value_parser(PossibleValuesParser::new(["Allow", "Deny"]))
+                    .hide_possible_values(true)
+                    .help("Whether the rule to remove allows or denies"),
+            );
+    }
+    for (i, q) in op.query_from.iter().enumerate() {
+        let a = Arg::new(format!("x:{i}")).help(q.desc.clone()).required(true);
+        c = c.arg(match q.mode.as_str() {
+            "flag" => a.long(q.param.clone()).value_name("VALUE"),
+            "many" => a.value_name(q.param.to_uppercase()).num_args(1..),
+            _ => a.value_name(q.param.to_uppercase()),
+        });
+    }
+    if let Some(f) = &op.file {
+        c = c.args(file_args(f, op));
+    } else if op.upload {
+        c = c
+            .arg(
+                Arg::new("file")
+                    .value_name("FILE")
+                    .help("Hyper file with the data; uploaded first")
+                    .conflicts_with_all(["q:uploadSessionId"]),
+            )
+            .arg(chunk_arg())
+            .arg(
+                Arg::new("request-id")
+                    .long("request-id")
+                    .value_name("ID")
+                    .help("Unique ID that makes a repeated request safe [default: random]"),
+            );
+    }
+    for q in &op.query {
+        let id = format!("q:{}", q.key);
+        let help = describe(&q.desc, &q.values, &human(&q.flag));
+        let a = Arg::new(id).long(q.flag.clone());
+        c = c.arg(match q.kind.as_str() {
+            "pair" => a.value_name("FIELD=VALUE").action(ArgAction::Append).help("Filter the view by a field value; repeatable"),
+            kind => typed(a, kind, help),
+        });
+    }
+    if let Some(b) = &op.body {
+        for (i, f) in b.fields.iter().enumerate() {
+            c = c.args(field(i, f));
+        }
+        c = c.arg(body_arg().help_heading("Request options"));
+        c = c.arg(
+            Arg::new("set")
+                .long("set")
+                .value_name("PATH=VALUE")
+                .action(ArgAction::Append)
+                .help("Set any part of the request body, for example workbook/project@id=LUID; repeatable")
+                .help_heading("Request options"),
+        );
+    }
+    c = c.arg(param_arg().help_heading("Request options"));
+    if let Some(page) = op.paging_key() {
+        c = c.arg(
+            Arg::new("all")
+                .long("all")
+                .action(ArgAction::SetTrue)
+                .conflicts_with(format!("q:{page}"))
+                .help("Fetch every page and merge the results")
+                .help_heading("Request options"),
+        );
+    }
+    if op.can_wait() {
+        c = c.arg(
+            Arg::new("wait")
+                .long("wait")
+                .action(ArgAction::SetTrue)
+                .help("Wait until the job has finished; fails if the job fails")
+                .help_heading("Request options"),
+        );
+    }
+    c
+}
+
+fn file_args(f: &FilePart, op: &Operation) -> Vec<Arg> {
+    let file = Arg::new("file").value_name("FILE");
+    if f.mode != "publish" {
+        return vec![file.required(f.mode == "required").help(if op.id == "update_site" {
+            "Image to use as the site logo; an empty file restores the default logo"
+        } else {
+            "File to send"
+        })];
+    }
+    vec![
+        file.help("File to publish; files over 64 MB are uploaded in parts")
+            .required_unless_present("q:uploadSessionId")
+            .conflicts_with("q:uploadSessionId"),
+        Arg::new("chunked").long("chunked").action(ArgAction::SetTrue).help("Upload in parts whatever the size of the file"),
+        chunk_arg(),
+    ]
+}
+
+fn chunk_arg() -> Arg {
+    Arg::new("chunk-size")
+        .long("chunk-size")
+        .value_name("MB")
+        .default_value("50")
+        .value_parser(value_parser!(u64).range(1..=64))
+        .help("Size of the parts of a chunked upload")
+}
+
+fn body_arg() -> Arg {
+    Arg::new("body")
+        .long("body")
+        .value_name("TEXT|@FILE|-")
+        .allow_hyphen_values(true)
+        .help("Send this XML or JSON as the request body")
+}
+
+fn param_arg() -> Arg {
+    Arg::new("param").long("param").value_name("KEY=VALUE").action(ArgAction::Append).help("Add a query parameter; repeatable")
+}
+
+fn field(i: usize, f: &Field) -> Vec<Arg> {
+    let id = format!("b:{i}");
+    let list = |id: &'static str, value: &'static str, help: &'static str| {
+        Arg::new(id).long(id).value_name(value).action(ArgAction::Append).value_delimiter(',').help(help)
+    };
+    match f.kind.as_str() {
+        "const" | "ensure" => vec![],
+        "grants" => vec![
+            list("user-id", "LUID", "User the rule applies to; repeatable"),
+            list("group-id", "LUID", "Group the rule applies to; repeatable"),
+            list("group-set-id", "LUID", "Group set the rule applies to; repeatable"),
+            list("allow", "CAPABILITY", "Capability to allow, for example Read,Filter,ExportData"),
+            list("deny", "CAPABILITY", "Capability to deny"),
+        ],
+        "list" => vec![Arg::new(id)
+            .long(f.flag.clone())
+            .value_name(if f.flag.ends_with("-id") { "LUID" } else { "VALUE" })
+            .action(ArgAction::Append)
+            .help(repeatable(describe(&f.desc, &f.values, &human(&f.flag))))],
+        "struct" => {
+            let keys: Vec<&str> = f.keys.iter().map(|k| k.name.as_str()).collect();
+            let example = keys.iter().take(2).map(|k| format!("{k}=...")).collect::<Vec<_>>().join(",");
+            let mut help = if f.desc.is_empty() {
+                format!("{} as {example}; repeatable", human(&f.flag))
+            } else {
+                repeatable(describe(&f.desc, &[], ""))
+            };
+            help.push_str(&format!(". Keys: {}", keys.join(", ")));
+            let mut long = help.clone();
+            for k in f.keys.iter().filter(|k| !k.desc.is_empty() || !k.values.is_empty()) {
+                long.push_str(&format!("\n- {}: {}", k.name, describe(&k.desc, &k.values, "")));
+            }
+            vec![Arg::new(id)
+                .long(f.flag.clone())
+                .value_name("KEY=VALUE,...")
+                .action(ArgAction::Append)
+                .help(help)
+                .long_help(long)]
+        }
+        kind => {
+            let mut help = describe(&f.desc, &f.values, &human(&f.flag));
+            if f.required {
+                help.push_str(" [required]");
+            }
+            if f.secret {
+                help.push_str(" (- reads it from the terminal or standard input)");
+            } else if f.takes_file() && !help.contains("@FILE") {
+                help.push_str(" (@FILE reads a file)");
+            }
+            vec![typed(Arg::new(id).long(f.flag.clone()), kind, help)]
+        }
+    }
+}
+
+fn typed(a: Arg, kind: &str, help: String) -> Arg {
+    let short = first_sentence(&help);
+    let a = if short.len() < help.len() { a.help(short).long_help(help) } else { a.help(help) };
+    match kind {
+        "bool" => a.value_name("true|false").num_args(0..=1).require_equals(true).default_missing_value("true"),
+        "int" | "number" => a.value_name("N").allow_negative_numbers(true),
+        "json" => a.value_name("JSON"),
+        _ => a.value_name("VALUE").allow_hyphen_values(true),
+    }
+}
+
+/// The help text, or the name of the option, with the accepted values unless the text already mentions them.
+fn describe(desc: &str, values: &[String], fallback: &str) -> String {
+    let mut out = if desc.is_empty() { fallback.to_string() } else { desc.to_string() };
+    if !values.is_empty() && !values.iter().all(|v| out.contains(v.as_str())) {
+        out.push_str(&format!(" [values: {}]", values.join(", ")));
+    }
+    out
+}
+
+fn repeatable(help: String) -> String {
+    if help.contains("repeat") {
+        return help;
+    }
+    format!("{}; repeatable", help.trim_end_matches('.'))
+}
+
+fn human(name: &str) -> String {
+    let words = name.replace('-', " ").replace(" id", " LUID");
+    let mut c = words.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().collect::<String>() + c.as_str())
+}
+
+fn first_sentence(s: &str) -> String {
+    let s = s.split("\n").next().unwrap_or(s);
+    let end = s
+        .match_indices(". ")
+        .find(|(i, _)| !["e.g", "i.e", "etc", "vs"].iter().any(|a| s[..*i].ends_with(a)))
+        .map_or(s.len(), |(i, _)| i);
+    s[..end].trim_end_matches('.').to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_is_well_formed() {
+        // clap checks for duplicate names, flags and positional order.
+        build(&Catalog::load()).debug_assert();
+    }
+
+    #[test]
+    fn descriptions_name_the_accepted_values() {
+        assert_eq!(describe("The name", &[], "Name"), "The name");
+        assert_eq!(describe("A or B", &["A".into(), "B".into()], ""), "A or B");
+        assert_eq!(describe("", &["A".into(), "B".into()], "Kind"), "Kind [values: A, B]");
+        assert_eq!(first_sentence("One, e.g. this. Two."), "One, e.g. this");
+    }
+}
