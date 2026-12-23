@@ -32,7 +32,7 @@ Run the same command again to update. The scripts download the
 directory to your `PATH`. The environment variables `BICTL_VERSION=v0.1.0` and `BICTL_INSTALL_DIR` select a version and
 another directory. To uninstall, run `bictl auth logout` and delete the program and the [session file](#sign-in).
 
-You can also download an archive from the releases page, or build the program with [Rust](https://rustup.rs) 1.85 or later:
+You can also download an archive from the releases page, or build the program with [Rust](https://rustup.rs) 1.89 or later:
 
 ```sh
 cargo install --locked --git https://github.com/agramar/bictl bictl
@@ -63,7 +63,21 @@ bictl auth login --server https://10ax.online.tableau.com --site mysite --pat-na
 
 The command asks for the token secret. `--username` and `--jwt` (connected apps, or `--uat` for unified access tokens)
 work too. The session token is saved in `%APPDATA%\bictl\sessions.json` or `~/.config/bictl/sessions.json`; passwords and
-secrets are never written to disk. `--profile NAME` keeps several sign-ins side by side.
+secrets are never written to this file. `--profile NAME` keeps several sign-ins side by side.
+
+A session ends after 2 hours on Tableau Cloud and by default after 4 hours on Tableau Server. Add `--remember` to stay
+signed in: the token secret is then kept in the credential store of the operating system, and `bictl` signs in again when the
+session has expired.
+
+| System | Store |
+| --- | --- |
+| Windows | Credential Manager |
+| macOS | Keychain. After an update of `bictl`, macOS may ask whether the new version may read the entry. |
+| Linux | Secret Service of GNOME, KDE and others, through `secret-tool` (package `libsecret-tools` or `libsecret`) |
+
+`bictl auth logout` deletes the secret, and `bictl auth status` shows whether there is one. Servers and containers often have
+no such store; use the environment variables below there. Create a separate token for each computer, because on Tableau Cloud
+a sign-in ends the previous session of the same token. Commands that run at the same time on one computer share a session.
 
 Scripts can skip `auth login` and set environment variables. The CLI then signs in when needed, and again when the session
 expires:

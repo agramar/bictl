@@ -87,6 +87,7 @@ impl Fixture {
         }
         c.args(args)
             .env("TABLEAU_CONFIG_DIR", &self.dir)
+            .env("BICTL_TEST_STORE", self.dir.join("store"))
             .env("NO_PROXY", "127.0.0.1")
             .current_dir(&self.dir)
             .stdin(Stdio::null());
@@ -387,6 +388,196 @@ fn environment_credentials_sign_in_again_when_the_session_expires() {
     // Once at the start and once after the 401; the second command reuses the saved session.
     assert_eq!(signins, 2);
     assert!(f.fails(&["auth", "status"], 3).contains("not signed in"));
+}
+
+/// Like Tableau Cloud: a sign-in ends the previous session of the same token. Returns the number of sign-ins too.
+fn one_session_at_a_time() -> (Fixture, Arc<AtomicUsize>) {
+    let count = Arc::new(AtomicUsize::new(0));
+    let current = Arc::new(Mutex::new(String::new()));
+    let sign_ins = count.clone();
+    let f = Fixture::new(move |r| {
+        if r.path.ends_with("/auth/signin") {
+            let mut current = current.lock().unwrap();
+            *current = format!("token-{}", sign_ins.fetch_add(1, Ordering::SeqCst) + 1);
+            let site = if r.text().contains("contentUrl=\"other\"") { "other" } else { "sales" };
+            return Some(xml(&format!(
+                "<credentials token=\"{current}\"><site id=\"site-1\" contentUrl=\"{site}\"/><user id=\"user-1\"/></credentials>"
+            )));
+        }
+        if r.path.ends_with("/serverinfo") {
+            return None;
+        }
+        let valid = r.header("x-tableau-auth") == *current.lock().unwrap();
+        // Long enough for the other commands to get in the way.
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        if !valid {
+            return Some(expired());
+        }
+        Some(if r.path.ends_with("/auth/switchSite") {
+            xml("<credentials token=\"token-1\"><site id=\"site-2\" contentUrl=\"other\"/><user id=\"user-1\"/></credentials>")
+        } else {
+            xml("<projects/>")
+        })
+    });
+    (f, count)
+}
+
+fn expired() -> Reply {
+    let body = "<tsResponse><error code=\"401002\"><summary>Unauthorized Access</summary><detail>Invalid token.</detail></error></tsResponse>";
+    Reply(401, vec![("Content-Type", "application/xml".into())], body.into())
+}
+
+#[cfg(debug_assertions)] // Only these programs have a store for tests.
+mod remember {
+    use super::*;
+
+    const SECRET: &str = "s3cret&";
+
+    fn login(f: &Fixture, more: &[&str]) -> Output {
+        let args = ["auth", "login", "--server", &f.url, "--site", "sales", "--pat-name", "ci"];
+        f.command(&[&args, more].concat()).env("TABLEAU_PAT_SECRET", SECRET).output().unwrap()
+    }
+
+    fn status(f: &Fixture) -> Value {
+        serde_json::from_str(&f.ok(&["auth", "status"])).unwrap()
+    }
+
+    fn secrets(f: &Fixture) -> Vec<String> {
+        let files = std::fs::read_dir(f.dir.join("store")).into_iter().flatten().flatten();
+        files.map(|e| std::fs::read_to_string(e.path()).unwrap()).collect()
+    }
+
+    /// What the server does when a session is too old.
+    fn expire(f: &Fixture) {
+        let path = f.dir.join("sessions.json");
+        let old = std::fs::read_to_string(&path).unwrap();
+        let at = old.find("token-").unwrap();
+        std::fs::write(&path, format!("{}old-{}", &old[..at], &old[at..])).unwrap();
+    }
+
+    #[test]
+    fn signs_in_again_when_the_session_expires() {
+        let (f, sign_ins) = one_session_at_a_time();
+        let out = login(&f, &["--remember"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(status(&f)["remembered"], true);
+        assert_eq!(secrets(&f), [SECRET]);
+        expire(&f);
+        let out = f.run(&["project", "list", "--verbose"]);
+        let shown = String::from_utf8_lossy(&[out.stdout, out.stderr].concat()).into_owned();
+        assert!(out.status.success() && !shown.contains("s3cret"), "{shown}");
+        assert_eq!(sign_ins.load(Ordering::SeqCst), 2);
+        let sent = f.log.lock().unwrap().iter().rfind(|r| r.path.ends_with("/auth/signin")).unwrap().text();
+        assert!(sent.contains("personalAccessTokenSecret=\"s3cret&amp;\"") && sent.contains("contentUrl=\"sales\""), "{sent}");
+        // It stays remembered, and nothing but the store has the secret.
+        assert_eq!(status(&f)["remembered"], true);
+        assert!(!std::fs::read_to_string(f.dir.join("sessions.json")).unwrap().contains("s3cret"));
+        expire(&f);
+        f.ok(&["auth", "switch-site", "--content-url", "other"]);
+        assert_eq!((status(&f)["site"].as_str(), sign_ins.load(Ordering::SeqCst)), (Some("other"), 3));
+        f.ok(&["auth", "logout"]);
+        assert!(secrets(&f).is_empty());
+    }
+
+    #[test]
+    fn commands_at_the_same_time_share_the_new_session() {
+        let (f, sign_ins) = one_session_at_a_time();
+        assert!(login(&f, &["--remember"]).status.success());
+        for round in 2..4 {
+            expire(&f);
+            let all: Vec<_> = (0..8)
+                .map(|_| f.command(&["project", "list"]).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().unwrap())
+                .collect();
+            for c in all {
+                let out = c.wait_with_output().unwrap();
+                assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+            }
+            assert_eq!(sign_ins.load(Ordering::SeqCst), round);
+        }
+    }
+
+    #[test]
+    fn does_not_repeat_a_rejected_secret() {
+        let sign_ins = Arc::new(AtomicUsize::new(0));
+        let count = sign_ins.clone();
+        let f = Fixture::new(move |r| match r.path.ends_with("/auth/signin") {
+            true if count.fetch_add(1, Ordering::SeqCst) == 0 => None,
+            _ if r.path.ends_with("/serverinfo") => None,
+            _ => Some(expired()),
+        });
+        assert!(login(&f, &["--remember"]).status.success());
+        let e = f.fails(&["project", "list"], 3);
+        assert!(e.contains("rejected the remembered token 'ci'") && e.contains("--remember"), "{e}");
+        assert!(secrets(&f).is_empty());
+        assert_eq!(status(&f)["remembered"], false);
+        f.fails(&["project", "list"], 3);
+        assert_eq!(sign_ins.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn keeps_the_secret_when_the_server_is_out_of_order() {
+        let sign_ins = Arc::new(AtomicUsize::new(0));
+        let count = sign_ins.clone();
+        let f = Fixture::new(move |r| match r.path.ends_with("/auth/signin") {
+            true if count.fetch_add(1, Ordering::SeqCst) == 0 => None,
+            true => Some(Reply(503, vec![], Vec::new())),
+            _ if r.path.ends_with("/serverinfo") => None,
+            _ => Some(expired()),
+        });
+        assert!(login(&f, &["--remember"]).status.success());
+        assert!(f.fails(&["project", "list"], 1).contains("503"));
+        assert_eq!((status(&f)["remembered"].as_bool(), secrets(&f).len()), (Some(true), 1));
+    }
+
+    #[test]
+    fn stores_the_secret_only_if_asked() {
+        let (f, _) = one_session_at_a_time();
+        assert!(login(&f, &[]).status.success());
+        assert!(secrets(&f).is_empty());
+        assert_eq!(status(&f)["remembered"], false);
+        // A sign-in without the option forgets the secret of the one before.
+        assert!(login(&f, &["--remember"]).status.success());
+        assert_eq!(secrets(&f).len(), 1);
+        assert!(login(&f, &[]).status.success());
+        assert!(secrets(&f).is_empty());
+        expire(&f);
+        assert!(f.fails(&["project", "list"], 3).contains("bictl auth login"));
+        let user = ["auth", "login", "--server", &f.url, "--username", "u", "--password", "p", "--remember"];
+        assert!(f.fails(&user, 2).contains("--pat-name"));
+    }
+
+    #[test]
+    fn says_so_if_there_is_no_store() {
+        let (f, sign_ins) = one_session_at_a_time();
+        let run =
+            |args: &[&str]| f.command(args).env("BICTL_TEST_STORE", "none").env("TABLEAU_PAT_SECRET", SECRET).output().unwrap();
+        let args = ["auth", "login", "--server", &f.url, "--pat-name", "ci"];
+        let out = run(&[&args[..], &["--remember"]].concat());
+        let e = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(out.status.code() == Some(1) && e.contains("credential store") && !e.contains("s3cret"), "{e}");
+        assert_eq!(sign_ins.load(Ordering::SeqCst), 0);
+        // Nothing else needs one.
+        assert!(run(&args).status.success());
+    }
+}
+
+#[test]
+fn environment_credentials_open_one_session_for_all_commands() {
+    let (f, sign_ins) = one_session_at_a_time();
+    let start = || {
+        let mut c = f.command(&["project", "list", "--server", &f.url]);
+        c.env("TABLEAU_PAT_NAME", "ci")
+            .env("TABLEAU_PAT_SECRET", "s")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    for c in (0..8).map(|_| start()).collect::<Vec<_>>() {
+        let out = c.wait_with_output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    }
+    assert_eq!(sign_ins.load(Ordering::SeqCst), 1);
 }
 
 #[test]

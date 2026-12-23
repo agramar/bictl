@@ -12,6 +12,7 @@ mod output;
 mod query;
 mod redact;
 mod session;
+mod store;
 mod xml;
 
 use catalog::Catalog;

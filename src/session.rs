@@ -5,12 +5,12 @@ use crate::{
     catalog::{Catalog, Format as BodyFormat},
     error::{Error, Result},
     http::{Client, Payload, Request, Response, TOKEN_HEADER},
-    xml,
+    store, xml,
 };
 use clap::{parser::ValueSource, ArgMatches};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, hash::Hasher, io::Write, path::PathBuf};
+use std::{collections::BTreeMap, fs::File, hash::Hasher, io::Write, path::PathBuf};
 
 /// `serverinfo` answers on every version since 2.4 and needs no sign-in.
 const BOOTSTRAP_VERSION: &str = "2.4";
@@ -51,6 +51,29 @@ pub struct Session {
     pub user_id: String,
     /// Which credentials opened the session, without the secret.
     pub login: String,
+    /// Set if the secret is in the credential store of the operating system.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remembered: Option<Remembered>,
+}
+
+/// What a new sign-in needs besides the secret.
+#[derive(Serialize, Deserialize, Clone, PartialEq)]
+pub struct Remembered {
+    /// Name of the entry in the credential store.
+    pub account: String,
+    pub pat_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub impersonate: Option<String>,
+}
+
+/// What became of a session that the server rejected.
+#[derive(PartialEq)]
+enum Renewal {
+    /// There is nothing to sign in with.
+    None,
+    /// Another command has already opened a new session.
+    Found,
+    Opened,
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -165,7 +188,17 @@ impl<'a> Context<'a> {
             self.slot = format!("env {} {server} {site}", login_label(&c));
             return match config.profiles.remove(&self.slot) {
                 Some(s) => Ok(self.with_version(s)),
-                None => self.sign_in(&server, &site, &c),
+                None => {
+                    let _lock = lock();
+                    match load()?.profiles.remove(&self.slot) {
+                        Some(s) => Ok(self.with_version(s)),
+                        None => {
+                            let s = self.open_session(&server, &site, &c)?;
+                            self.write(Some(s.clone()));
+                            Ok(s)
+                        }
+                    }
+                }
             };
         }
         let Some(s) = saved else {
@@ -206,6 +239,7 @@ impl<'a> Context<'a> {
             site: self.g.site.clone().unwrap_or(s.site),
             token: "***".into(),
             login: s.login,
+            remembered: None,
         }
     }
 
@@ -240,7 +274,42 @@ impl<'a> Context<'a> {
         }
     }
 
-    pub fn sign_in(&mut self, server: &str, site: &str, credentials: &Credentials) -> Result<Session> {
+    /// Signs in and saves the session. With `remember`, the secret goes to the credential store.
+    pub fn sign_in(&mut self, server: &str, site: &str, credentials: &Credentials, remember: bool) -> Result<Session> {
+        let get = |k: &str| credentials.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
+        let remembered = match get("pat-name").filter(|_| remember) {
+            Some(pat_name) => Some(Remembered {
+                account: format!("{} {pat_name} {server}", self.slot),
+                pat_name,
+                impersonate: get("impersonate-user-id"),
+            }),
+            None => None,
+        };
+        if let Some(r) = &remembered {
+            // Without a store, this fails before anything is sent.
+            store::get(&r.account)?;
+        }
+        let _lock = lock();
+        let mut s = self.open_session(server, site, credentials)?;
+        let kept = match &remembered {
+            Some(r) => store::set(&r.account, &get("pat-secret").unwrap_or_default()),
+            None => Ok(()),
+        };
+        if kept.is_ok() {
+            s.remembered = remembered;
+        }
+        let old = load()?.profiles.remove(&self.slot).and_then(|s| s.remembered);
+        self.write(Some(s.clone()));
+        if let Some(old) = old.filter(|o| s.remembered.as_ref().is_none_or(|r| r.account != o.account)) {
+            forget_secret(&old);
+        }
+        match kept {
+            Ok(()) => Ok(s),
+            Err(e) => Err(Error::Other(format!("signed in, but the next sign-in will not be automatic: {e}"))),
+        }
+    }
+
+    fn open_session(&self, server: &str, site: &str, credentials: &Credentials) -> Result<Session> {
         let mut s = Session {
             server: server.into(),
             site: site.into(),
@@ -251,7 +320,6 @@ impl<'a> Context<'a> {
         let body = self.sign_in_body(site, credentials, false)?;
         let v = self.exchange("POST", format!("{server}/api/{}/auth/signin", s.api_version), None, Some(body))?;
         s.adopt(&v)?;
-        self.store(Some(s.clone()));
         Ok(s)
     }
 
@@ -271,26 +339,93 @@ impl<'a> Context<'a> {
     }
 
     pub fn switch_site(&mut self, site: &str) -> Result<Session> {
-        let mut s = self.session()?;
         let body = format!("<tsRequest><site contentUrl=\"{}\"/></tsRequest>", crate::body::escape(site));
-        let url = format!("{}/api/{}/auth/switchSite", s.server, s.api_version);
-        let v = self.exchange("POST", url, Some(&s.token), Some(body))?;
-        s.adopt(&v)?;
-        self.store(Some(s.clone()));
-        Ok(s)
-    }
-
-    /// Opens a new session after the server rejected the token; only possible with credentials in the environment.
-    pub fn renew(&mut self) -> Result<Option<Session>> {
-        if self.g.token.is_some() {
-            return Ok(None);
+        let mut opened = false;
+        loop {
+            let mut s = self.session()?;
+            let url = format!("{}/api/{}/auth/switchSite", s.server, s.api_version);
+            match self.exchange("POST", url, Some(&s.token), Some(body.clone())) {
+                Err(Error::Api { status: 401, .. }) if self.renewed(&mut opened)? => {}
+                v => {
+                    s.adopt(&v?)?;
+                    let _lock = lock();
+                    self.write(Some(s.clone()));
+                    return Ok(s);
+                }
+            }
         }
-        let (Some(c), Some(old)) = (self.environment(), self.session.clone()) else { return Ok(None) };
-        self.sign_in(&old.server, &old.site, &c).map(Some)
     }
 
-    /// Remembers a session (or forgets it). Failing to write the file is not fatal: the command itself worked.
-    pub fn store(&mut self, session: Option<Session>) {
+    /// Whether a request that the server rejected is worth repeating. A session of another command may be old as well, but
+    /// after a sign-in of its own a command gives up: `opened` keeps track of that.
+    pub fn renewed(&mut self, opened: &mut bool) -> Result<bool> {
+        if *opened {
+            return Ok(false);
+        }
+        let renewal = self.renew()?;
+        *opened = renewal == Renewal::Opened;
+        Ok(renewal != Renewal::None)
+    }
+
+    /// Replaces a session that the server rejected, if there are credentials in the environment or in the credential store.
+    fn renew(&mut self) -> Result<Renewal> {
+        let Some(old) = self.session.clone().filter(|_| self.g.token.is_none()) else { return Ok(Renewal::None) };
+        let environment = self.environment();
+        if environment.is_none() && old.remembered.is_none() {
+            return Ok(Renewal::None);
+        }
+        let _lock = lock();
+        // Tableau Cloud ends a session when the same token signs in again. So if another command was faster, its session
+        // is used, because one more sign-in would end it.
+        let saved = load()?.profiles.remove(&self.slot);
+        let same = |s: &Session| s.server == old.server && s.site == old.site && s.login == old.login;
+        if let Some(s) = saved.clone().filter(|s| same(s) && s.token != old.token) {
+            self.session = Some(self.with_version(s));
+            return Ok(Renewal::Found);
+        }
+        if let Some(c) = environment {
+            let s = self.open_session(&old.server, &old.site, &c)?;
+            self.write(Some(s));
+            return Ok(Renewal::Opened);
+        }
+        // Somebody may have signed out or signed in differently in the meantime.
+        let Some(r) =
+            saved.as_ref().filter(|s| s.server == old.server && s.login == old.login).and_then(|s| s.remembered.clone())
+        else {
+            return Ok(Renewal::None);
+        };
+        let secret = store::get(&r.account)
+            .map_err(|e| Error::Auth(format!("the session has expired and {e}; sign in again with `bictl auth login`")))?;
+        let Some(secret) = secret else { return Ok(Renewal::None) };
+        let mut c: Credentials = vec![("pat-name", r.pat_name.clone()), ("pat-secret", secret)];
+        c.extend(r.impersonate.clone().map(|u| ("impersonate-user-id", u)));
+        match self.open_session(&old.server, &old.site, &c) {
+            Ok(s) => {
+                let s = Session { remembered: Some(r), ..s };
+                if saved.is_some_and(|o| o.site == old.site) {
+                    self.write(Some(s));
+                } else {
+                    // The profile has moved on to another site.
+                    self.session = Some(s);
+                }
+                Ok(Renewal::Opened)
+            }
+            Err(Error::Api { status: 401, .. }) => {
+                forget_secret(&r);
+                self.write(saved.map(|s| Session { remembered: None, ..s }));
+                Err(Error::Auth(format!(
+                    "the session has expired and the server rejected the remembered token '{}', which may have expired or been \
+                     revoked; sign in again with `bictl auth login --remember`",
+                    r.pat_name
+                )))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Saves a session or deletes it; the caller holds the lock. Failing to write the file is not fatal: the command itself
+    /// worked.
+    fn write(&mut self, session: Option<Session>) {
         let result = load().and_then(|mut c| {
             match &session {
                 Some(s) => c.profiles.insert(self.slot.clone(), s.clone()),
@@ -309,9 +444,13 @@ impl<'a> Context<'a> {
         Ok(load()?.profiles.into_iter().collect())
     }
 
-    pub fn forget(&mut self, name: &str) {
+    /// Deletes a saved session and its secret.
+    pub fn forget(&mut self, name: &str) -> Result<()> {
+        let _lock = lock();
         self.slot = name.into();
-        self.store(None);
+        let secret = load()?.profiles.remove(name).and_then(|s| s.remembered);
+        self.write(None);
+        secret.map_or(Ok(()), |r| store::delete(&r.account))
     }
 
     /// The saved sign-in of the current profile.
@@ -433,6 +572,22 @@ pub fn config_path() -> Result<PathBuf> {
         .or_else(|| var("HOME").map(|d| d.join(".config").join("bictl")))
         .ok_or_else(|| Error::Other("no configuration directory; set TABLEAU_CONFIG_DIR".into()))?;
     Ok(dir.join("sessions.json"))
+}
+
+/// Held while a session is opened and saved, so that commands that run at the same time do not end each other's sessions or
+/// overwrite each other's changes. Where files cannot be locked, commands work without it.
+fn lock() -> Option<File> {
+    let path = config_path().ok()?.with_extension("lock");
+    std::fs::create_dir_all(path.parent()?).ok()?;
+    let file = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(path).ok()?;
+    file.lock().ok()?;
+    Some(file)
+}
+
+fn forget_secret(r: &Remembered) {
+    if let Err(e) = store::delete(&r.account) {
+        eprintln!("warning: the secret of the token '{}' could not be deleted: {e}", r.pat_name);
+    }
 }
 
 fn load() -> Result<Config> {

@@ -130,6 +130,20 @@ fn globals() -> Vec<Arg> {
 fn extra(group: &str, g: Command) -> Command {
     match group {
         "auth" => g
+            .mut_subcommand("login", |c| {
+                c.arg(
+                    Arg::new("remember")
+                        .long("remember")
+                        .action(ArgAction::SetTrue)
+                        .help("Stay signed in: keep the secret of the personal access token in the credential store of the system")
+                        .long_help(
+                            "Stay signed in: keep the secret of the personal access token in the credential store of the operating \
+                             system, and sign in again when the session has expired.\n\nThe store is Windows Credential Manager, \
+                             macOS Keychain or the Secret Service on Linux. `bictl auth logout` deletes the secret. Create a token \
+                             for each computer: on Tableau Cloud, a sign-in ends the previous session of the same token.",
+                        ),
+                )
+            })
             .mut_subcommand("logout", |c| {
                 c.arg(Arg::new("all").long("all").action(ArgAction::SetTrue).help("Sign out of every saved session"))
             })

@@ -2,7 +2,7 @@
 name = "bictl"
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Unofficial command-line client compatible with the Tableau REST API"
 license = "MIT"
 repository = "https://github.com/agramar/bictl"
@@ -25,8 +25,13 @@ rpassword = "7"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 
+# Linux uses the program secret-tool instead.
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["windows-native"] }
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6.3", default-features = false, features = ["apple-native"] }
 
 [target.'cfg(not(windows))'.dependencies]
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
