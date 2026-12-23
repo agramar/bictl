@@ -9,7 +9,6 @@ use crate::{
 use clap::ArgMatches;
 use serde_json::{json, Map, Value};
 
-const SERVICE: &str = "api/v1/vizql-data-service";
 const FUNCTIONS: &[&str] = &[
     "SUM",
     "AVG",
@@ -34,10 +33,15 @@ const FUNCTIONS: &[&str] = &[
     "AGG",
 ];
 
+/// Path of a method of the service.
+pub fn path(method: &str) -> String {
+    format!("api/v1/vizql-data-service/{method}")
+}
+
 pub fn fields(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     let id = names::datasource(ctx, text(m, "datasource").unwrap_or_default())?;
     let body = json!({ "datasource": { "datasourceLuid": id } });
-    let Some(answer) = post_json(ctx, &format!("{SERVICE}/read-metadata"), &body)? else { return Ok(()) };
+    let Some(answer) = post_json(ctx, &path("read-metadata"), &body)? else { return Ok(()) };
     if ctx.g.output == Output::Raw {
         return output::write(&ctx.g, answer.as_bytes());
     }
@@ -70,14 +74,18 @@ pub fn query(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     if let Some(limit) = m.get_one::<u32>("limit") {
         body["options"] = json!({ "rowLimit": limit });
     }
-    let Some(answer) = post_json(ctx, &format!("{SERVICE}/query-datasource"), &body)? else { return Ok(()) };
+    let Some(answer) = post_json(ctx, &path("query-datasource"), &body)? else { return Ok(()) };
     let mut v = parse(&answer)?;
     if ctx.g.output == Output::Raw {
         output::write(&ctx.g, answer.as_bytes())?;
     } else {
         output::value(&ctx.g, &v["data"].take())?;
     }
-    // The server sends rows while it still reads the data, so a failure can follow after good rows.
+    complete(&v)
+}
+
+/// The server sends rows while it still reads the data, so a failure can follow after good rows.
+pub fn complete(v: &Value) -> Result<()> {
     if v["error"].is_object() {
         let reason = api_error(200, &v["error"].to_string());
         return Err(Error::Other(format!("the server stopped before the end, so rows are missing: {reason}")));
@@ -85,7 +93,7 @@ pub fn query(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     Ok(())
 }
 
-fn parse(answer: &str) -> Result<Value> {
+pub fn parse(answer: &str) -> Result<Value> {
     serde_json::from_str(answer).map_err(|e| Error::Other(format!("the answer of the server is not complete JSON: {e}")))
 }
 
@@ -273,7 +281,7 @@ fn unquote(s: &str) -> &str {
     s.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(s)
 }
 
-fn is_date(s: &str) -> bool {
+pub fn is_date(s: &str) -> bool {
     s.len() == 10 && s.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() })
 }
 
