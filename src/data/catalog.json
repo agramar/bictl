@@ -108,7 +108,7 @@
             "flag": "content-url",
             "path": "credentials/site@contentUrl",
             "kind": "string",
-            "desc": "Content URL of the site to sign in to; empty for the default site. Same as --site."
+            "desc": "Content URL of the site to sign in to; empty for the default site. Same as --site. Without it, the site of the saved sign-in is used if the server is the same."
           },
           {
             "flag": "impersonate-user-id",
@@ -135,7 +135,7 @@
       "group": "auth",
       "name": "switch-site",
       "title": "Switch Site",
-      "summary": "Move the current session to another site",
+      "summary": "Move the saved sign-in to another site",
       "doc": "https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_authentication.htm#switch_site",
       "version": "Requires API 2.6",
       "scopes": [

@@ -10,10 +10,21 @@ use crate::{
 use clap::{parser::ValueSource, ArgMatches};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, fs::File, hash::Hasher, io::Write, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    hash::Hasher,
+    io::Write,
+    path::PathBuf,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 /// `serverinfo` answers on every version since 2.4 and needs no sign-in.
 const BOOTSTRAP_VERSION: &str = "2.4";
+
+/// Seconds after which a session opened with credentials from the environment is forgotten. The server has ended it long before,
+/// and every JSON web token leaves one behind.
+const FORGET_AFTER: u64 = 24 * 60 * 60;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Output {
@@ -54,6 +65,8 @@ pub struct Session {
     /// Set if the secret is in the credential store of the operating system.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remembered: Option<Remembered>,
+    /// When the session was opened, in seconds since 1970.
+    pub opened: u64,
 }
 
 /// What a new sign-in needs besides the secret.
@@ -88,6 +101,7 @@ pub struct Context<'a> {
     pub g: Globals,
     /// Lines that `--dry-run` shows before the request.
     pub notes: Vec<String>,
+    /// As it is saved, without the options that change it for this command.
     session: Option<Session>,
     /// Name under which the session is saved.
     slot: String,
@@ -95,6 +109,14 @@ pub struct Context<'a> {
 
 /// Values for the fields of `auth login`, by flag name.
 pub type Credentials = Vec<(&'static str, String)>;
+
+/// Where credentials from the environment sign in.
+pub struct Target {
+    pub server: String,
+    pub site: String,
+    /// Name under which the session is saved.
+    slot: String,
+}
 
 impl Globals {
     pub fn from(m: &ArgMatches) -> Self {
@@ -143,19 +165,31 @@ impl<'a> Context<'a> {
 
     /// The session for this command: `--token`, then credentials in the environment, then the saved sign-in.
     pub fn session(&mut self) -> Result<Session> {
-        if let Some(s) = &self.session {
-            return Ok(s.clone());
+        if self.session.is_none() {
+            self.session = Some(self.open()?);
         }
-        let s = self.open()?;
-        self.session = Some(s.clone());
-        Ok(s)
+        let s = self.session.clone().expect("the session is open");
+        Ok(Session {
+            api_version: self.g.api_version.clone().unwrap_or(s.api_version),
+            site_id: self.g.site_id.clone().unwrap_or(s.site_id),
+            ..s
+        })
     }
 
     fn open(&mut self) -> Result<Session> {
         let mut config = load()?;
         let saved = config.profiles.remove(&self.g.profile);
         if self.g.dry_run {
-            return Ok(self.placeholder(saved));
+            // What the command would use, as far as that is known without a request.
+            let known = match self.environment() {
+                _ if self.g.token.is_some() => saved.map(|s| Session { server: s.server, ..Session::default() }),
+                None => saved,
+                Some(c) => self.target(&c, saved.as_ref()).ok().map(|t| {
+                    let open = t.session(&mut config);
+                    open.unwrap_or(Session { server: t.server, site: t.site, ..Session::default() })
+                }),
+            };
+            return Ok(self.placeholder(known));
         }
         if let Some(token) = self.g.token.clone() {
             let server = self.server(saved.as_ref())?;
@@ -178,28 +212,19 @@ impl<'a> Context<'a> {
             return Ok(s);
         }
         if let Some(c) = self.environment() {
-            let server = self.server(saved.as_ref())?;
-            let site = match (&self.g.site, &saved) {
-                (Some(s), _) => s.clone(),
-                (None, Some(p)) if p.server == server => p.site.clone(),
-                _ => String::new(),
-            };
-            // Kept apart from the profiles, so that a script never replaces an interactive sign-in.
-            self.slot = format!("env {} {server} {site}", login_label(&c));
-            return match config.profiles.remove(&self.slot) {
-                Some(s) => Ok(self.with_version(s)),
-                None => {
-                    let _lock = lock();
-                    match load()?.profiles.remove(&self.slot) {
-                        Some(s) => Ok(self.with_version(s)),
-                        None => {
-                            let s = self.open_session(&server, &site, &c)?;
-                            self.write(Some(s.clone()));
-                            Ok(s)
-                        }
-                    }
-                }
-            };
+            let target = self.target(&c, saved.as_ref())?;
+            self.slot = target.slot.clone();
+            if let Some(s) = target.session(&mut config) {
+                return Ok(s);
+            }
+            let _lock = lock();
+            if let Some(s) = target.session(&mut load()?) {
+                return Ok(s);
+            }
+            let s = self.open_session(&target.server, &target.site, &c)?;
+            let s = Session { api_version: self.lasting_version(&s, None), ..s };
+            self.write(Some(s.clone()));
+            return Ok(s);
         }
         let Some(s) = saved else {
             return Err(Error::Auth("not signed in; run `bictl auth login --server URL --site SITE`".into()));
@@ -211,16 +236,45 @@ impl<'a> Context<'a> {
                 self.g.profile, s.server, s.site
             )));
         }
-        Ok(self.with_version(s))
+        Ok(s)
     }
 
     /// Credentials from the environment, unless a profile was chosen explicitly.
-    fn environment(&self) -> Option<Credentials> {
+    pub fn environment(&self) -> Option<Credentials> {
         env_credentials().filter(|_| !self.g.profile_chosen)
     }
 
-    fn with_version(&self, s: Session) -> Session {
-        Session { api_version: self.g.api_version.clone().unwrap_or(s.api_version), ..s }
+    /// The server and site for credentials from the environment. What is not given is taken from the saved sign-in.
+    fn target(&self, c: &Credentials, saved: Option<&Session>) -> Result<Target> {
+        let server = self.server(saved)?;
+        let site = self.site_on(&server, saved);
+        // Kept apart from the profiles, so that a script never replaces an interactive sign-in.
+        let slot = format!("{}{site}", slot_prefix(&login_label(c), &server));
+        Ok(Target { server, site, slot })
+    }
+
+    /// The site to sign in to: the given one, or the one of the saved sign-in if that is on the same server.
+    pub fn site_on(&self, server: &str, saved: Option<&Session>) -> String {
+        let same = saved.filter(|s| s.server == server).map(|s| s.site.clone());
+        self.g.site.clone().or(same).unwrap_or_default()
+    }
+
+    /// Where commands act with the credentials in the environment, and the session if one is open.
+    pub fn environment_target(&self, c: &Credentials) -> Result<(Target, Option<Session>)> {
+        let mut config = load()?;
+        let saved = config.profiles.remove(&self.g.profile);
+        let target = self.target(c, saved.as_ref())?;
+        let session = target.session(&mut config);
+        Ok((target, session))
+    }
+
+    /// The API version to save. The one in `--api-version` is for a single command.
+    fn lasting_version(&self, new: &Session, old: Option<&Session>) -> String {
+        match (&self.g.api_version, old) {
+            (None, _) => new.api_version.clone(),
+            (Some(_), Some(old)) => old.api_version.clone(),
+            (Some(given), None) => self.reported_version(&new.server).unwrap_or_else(|_| given.clone()),
+        }
     }
 
     /// `--dry-run` never contacts the server, so unknown values are shown as names.
@@ -240,6 +294,7 @@ impl<'a> Context<'a> {
             token: "***".into(),
             login: s.login,
             remembered: None,
+            opened: s.opened,
         }
     }
 
@@ -266,6 +321,10 @@ impl<'a> Context<'a> {
         if let Some(v) = &self.g.api_version {
             return Ok(v.clone());
         }
+        self.reported_version(server)
+    }
+
+    fn reported_version(&self, server: &str) -> Result<String> {
         let url = format!("{server}/api/{BOOTSTRAP_VERSION}/serverinfo");
         let v = self.exchange("GET", url, None, None)?;
         match text(&v, "/serverInfo/restApiVersion") {
@@ -315,6 +374,7 @@ impl<'a> Context<'a> {
             site: site.into(),
             api_version: self.version(server)?,
             login: login_label(credentials),
+            opened: now(),
             ..Session::default()
         };
         let body = self.sign_in_body(site, credentials, false)?;
@@ -338,15 +398,17 @@ impl<'a> Context<'a> {
         Ok(b.finish())
     }
 
+    /// Moves the saved sign-in of the profile to another site.
     pub fn switch_site(&mut self, site: &str) -> Result<Session> {
         let body = format!("<tsRequest><site contentUrl=\"{}\"/></tsRequest>", crate::body::escape(site));
         let mut opened = false;
         loop {
-            let mut s = self.session()?;
+            let s = self.session()?;
             let url = format!("{}/api/{}/auth/switchSite", s.server, s.api_version);
             match self.exchange("POST", url, Some(&s.token), Some(body.clone())) {
                 Err(Error::Api { status: 401, .. }) if self.renewed(&mut opened)? => {}
                 v => {
+                    let mut s = self.session.clone().expect("the session is open");
                     s.adopt(&v?)?;
                     let _lock = lock();
                     self.write(Some(s.clone()));
@@ -380,11 +442,12 @@ impl<'a> Context<'a> {
         let saved = load()?.profiles.remove(&self.slot);
         let same = |s: &Session| s.server == old.server && s.site == old.site && s.login == old.login;
         if let Some(s) = saved.clone().filter(|s| same(s) && s.token != old.token) {
-            self.session = Some(self.with_version(s));
+            self.session = Some(s);
             return Ok(Renewal::Found);
         }
         if let Some(c) = environment {
             let s = self.open_session(&old.server, &old.site, &c)?;
+            let s = Session { api_version: self.lasting_version(&s, Some(&old)), ..s };
             self.write(Some(s));
             return Ok(Renewal::Opened);
         }
@@ -401,7 +464,7 @@ impl<'a> Context<'a> {
         c.extend(r.impersonate.clone().map(|u| ("impersonate-user-id", u)));
         match self.open_session(&old.server, &old.site, &c) {
             Ok(s) => {
-                let s = Session { remembered: Some(r), ..s };
+                let s = Session { remembered: Some(r), api_version: self.lasting_version(&s, Some(&old)), ..s };
                 if saved.is_some_and(|o| o.site == old.site) {
                     self.write(Some(s));
                 } else {
@@ -431,6 +494,8 @@ impl<'a> Context<'a> {
                 Some(s) => c.profiles.insert(self.slot.clone(), s.clone()),
                 None => c.profiles.remove(&self.slot),
             };
+            let old = now().saturating_sub(FORGET_AFTER);
+            c.profiles.retain(|name, s| s.opened > old || !name.starts_with(&slot_prefix(&s.login, &s.server)));
             save(&c)
         });
         if let Err(e) = result {
@@ -467,6 +532,13 @@ impl<'a> Context<'a> {
         let body = body.map(|b| Payload { content_type: "application/xml".into(), data: b.into_bytes() });
         let mut res = self.client.send(Request { method: method.into(), url, headers, body })?;
         parse(&mut res)
+    }
+}
+
+impl Target {
+    fn session(&self, config: &mut Config) -> Option<Session> {
+        // Up to version 0.4.0, which did not save the time, `auth switch-site` could leave the session of another site here.
+        config.profiles.remove(&self.slot).filter(|s| s.opened > 0)
     }
 }
 
@@ -551,7 +623,7 @@ pub fn env_credentials() -> Option<Credentials> {
 }
 
 /// Identifies credentials so that a saved session is not reused for somebody else.
-fn login_label(c: &Credentials) -> String {
+pub fn login_label(c: &Credentials) -> String {
     let get = |k: &str| c.iter().find(|(n, _)| *n == k).map(|(_, v)| v.as_str());
     let who = get("impersonate-user-id").map_or(String::new(), |u| format!(" as {u}"));
     if let Some(n) = get("pat-name") {
@@ -563,6 +635,15 @@ fn login_label(c: &Credentials) -> String {
         h.write(get("jwt").unwrap_or_default().as_bytes());
         format!("jwt:{:016x}{who}", h.finish())
     }
+}
+
+/// How the names of sessions start that were opened with credentials from the environment. The site follows.
+fn slot_prefix(login: &str, server: &str) -> String {
+    format!("env {login} {server} ")
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 pub fn config_path() -> Result<PathBuf> {

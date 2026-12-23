@@ -6,7 +6,7 @@ use crate::{
     exec::{flag, read_secret, text},
     http::{Request, TOKEN_HEADER},
     output,
-    session::{env_credentials, Context, Credentials, Session},
+    session::{env_credentials, login_label, Context, Credentials, Session},
     store,
 };
 use clap::ArgMatches;
@@ -56,23 +56,37 @@ pub fn login(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
     }
 
     let saved = ctx.saved()?;
-    let site = given("content-url").or_else(|| ctx.g.site.clone()).unwrap_or_default();
+    let site = |ctx: &Context, server: &str| given("content-url").unwrap_or_else(|| ctx.site_on(server, saved.as_ref()));
     if ctx.g.dry_run {
         let s = ctx.server_only()?;
-        let body = ctx.sign_in_body(&site, &c, true)?;
+        let body = ctx.sign_in_body(&site(ctx, &s.server), &c, true)?;
         return output::write(&ctx.g, format!("POST {}/api/{}/auth/signin\n\n{body}\n", s.server, s.api_version).as_bytes());
     }
     let server = ctx
         .g
         .server
         .clone()
-        .or_else(|| saved.map(|s| s.server))
+        .or_else(|| saved.as_ref().map(|s| s.server.clone()))
         .ok_or_else(|| Error::Usage("name the server with --server or TABLEAU_SERVER".into()))?;
-    if server.starts_with("http://") && !["localhost", "127.0.0.1", "[::1]"].iter().any(|h| server[7..].starts_with(h)) {
+    if sends_in_the_clear(&server) {
         eprintln!("warning: {server} is not encrypted; credentials are sent in the clear");
     }
+    let site = site(ctx, &server);
     let s = ctx.sign_in(&server, &site, &c, remember)?;
     show(ctx, &s)
+}
+
+/// Whether credentials travel over a network without encryption.
+fn sends_in_the_clear(server: &str) -> bool {
+    let Some((scheme, rest)) = server.split_once("://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    // A port follows, but the address in brackets has colons of its own.
+    let host = match host.split_once(']') {
+        Some((address, _)) => address.trim_start_matches('['),
+        None => host.split(':').next().unwrap_or_default(),
+    };
+    scheme.eq_ignore_ascii_case("http") && !["localhost", "127.0.0.1", "::1"].iter().any(|h| host.eq_ignore_ascii_case(h))
 }
 
 pub fn logout(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
@@ -111,6 +125,17 @@ pub fn logout(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
 }
 
 pub fn switch_site(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
+    // The next command would sign in to the old site again, or use a token that the server has just replaced.
+    let reason = if ctx.g.token.is_some() {
+        "a token given with --token or TABLEAU_TOKEN stays on its site"
+    } else if ctx.environment().is_some() {
+        "credentials in the environment sign in to the site in --site or TABLEAU_SITE"
+    } else {
+        ""
+    };
+    if !reason.is_empty() {
+        return Err(Error::Usage(format!("{reason}; to move a saved sign-in, name it with --profile and leave out --token")));
+    }
     let i = op.body.as_ref().and_then(|b| b.fields.iter().position(|f| f.flag == "content-url"));
     let site = i
         .and_then(|i| text(m, &format!("b:{i}")))
@@ -131,13 +156,42 @@ pub fn switch_site(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<
     show(ctx, &s)
 }
 
+/// Shows what the next command would use, so the order is the one of [`Context::session`].
 pub fn status(ctx: &mut Context) -> Result<()> {
-    match ctx.saved()? {
-        Some(s) => show(ctx, &s),
-        None if env_credentials().is_some() || ctx.g.token.is_some() => output::value(
+    let saved = ctx.saved()?;
+    if ctx.g.token.is_some() {
+        let server = ctx.g.server.clone().or_else(|| saved.map(|s| s.server));
+        let note = "commands use the token in --token or TABLEAU_TOKEN";
+        return output::value(&ctx.g, &json!({ "signedIn": false, "server": server, "siteId": ctx.g.site_id, "note": note }));
+    }
+    if let Some(c) = ctx.environment() {
+        let note = "commands use the credentials in the environment";
+        let (target, session) = ctx.environment_target(&c)?;
+        return output::value(
             &ctx.g,
-            &json!({ "profile": ctx.g.profile, "signedIn": false, "note": "commands use the credentials in the environment" }),
-        ),
+            &match session {
+                Some(s) => json!({
+                    "signedIn": true,
+                    "server": s.server,
+                    "site": s.site,
+                    "siteId": s.site_id,
+                    "userId": s.user_id,
+                    "apiVersion": s.api_version,
+                    "login": s.login,
+                    "note": note,
+                }),
+                None => json!({
+                    "signedIn": false,
+                    "server": target.server,
+                    "site": target.site,
+                    "login": login_label(&c),
+                    "note": note,
+                }),
+            },
+        );
+    }
+    match saved {
+        Some(s) => show(ctx, &s),
         None => Err(Error::Auth(format!("profile '{}' is not signed in", ctx.g.profile))),
     }
 }
@@ -162,4 +216,20 @@ fn show(ctx: &Context, s: &Session) -> Result<()> {
             "remembered": matches!(secret, Ok(Some(_))),
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn knows_when_credentials_are_not_encrypted() {
+        for server in ["http://tableau.example.com", "HTTP://x", "http://localhost.example.com", "http://localhost@evil.example"]
+        {
+            assert!(sends_in_the_clear(server), "{server}");
+        }
+        for server in ["https://x", "http://localhost", "http://LOCALHOST:8000", "http://127.0.0.1:80", "http://[::1]:8000"] {
+            assert!(!sends_in_the_clear(server), "{server}");
+        }
+    }
 }

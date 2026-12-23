@@ -27,11 +27,23 @@ pub fn to_json(source: &str) -> Result<Value> {
         .map_err(|e| Error::Other(format!("the server sent invalid XML: {e}")))?;
     let root = doc.root_element();
     if root.tag_name().name() == "tsResponse" {
-        return Ok(convert(root, "#tsResponse"));
+        let mut v = convert(root, "#tsResponse");
+        v.as_object_mut().into_iter().flatten().for_each(|(name, x)| fill_list(name, x));
+        return Ok(v);
     }
     let mut o = Map::new();
     o.insert(root.tag_name().name().into(), convert(root, ""));
     Ok(o.into())
+}
+
+/// Gives an empty main list its array, so that `.workbooks.workbook[]` works with any number of items.
+fn fill_list(name: &str, v: &mut Value) {
+    let Some(o) = v.as_object_mut().filter(|o| o.is_empty()) else { return };
+    let known = schema().get("#tsResponse").and_then(|t| t.c.get(name)).and_then(|t| schema().get(t));
+    let Some(item) = known.filter(|t| t.c.len() == 1).and_then(|t| t.c.iter().next()) else { return };
+    if item.1.starts_with("[]") {
+        o.insert(item.0.clone(), Value::Array(Vec::new()));
+    }
 }
 
 fn convert(node: roxmltree::Node, ty: &str) -> Value {
@@ -101,6 +113,14 @@ mod tests {
                 "workbooks": { "workbook": [{ "id": "w", "name": "true", "hasExtracts": false, "project": { "id": "p" }, "tags": {} }] }
             })
         );
+    }
+
+    #[test]
+    fn an_empty_list_is_an_array() {
+        let v = to_json("<tsResponse><pagination totalAvailable=\"0\"/><workbooks/></tsResponse>").unwrap();
+        assert_eq!(v, json!({ "pagination": { "totalAvailable": 0 }, "workbooks": { "workbook": [] } }));
+        // Only elements that are nothing but a list.
+        assert_eq!(to_json("<tsResponse><workbook/><new/></tsResponse>").unwrap(), json!({ "workbook": {}, "new": {} }));
     }
 
     #[test]

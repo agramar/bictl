@@ -68,16 +68,14 @@ impl Builder {
             })?;
             let v = typed(&key.kind, &raw).map_err(|e| err(format!("{name}: {e}")))?;
             let path = key.path.trim_start_matches('/');
-            match split_attr(path) {
-                ("", Some(a)) => item.attrs.push((a.into(), v)),
-                ("", None) => item.text = Some(v),
-                (elem, Some(a)) => item.enter(elem).attrs.push((a.into(), v)),
-                // The same key twice repeats the element: valueList=1,valueList=2.
-                (elem, None) => {
-                    let node = item.append(elem);
-                    node.text = Some(v);
-                    node.list = elem.contains("valueList");
-                }
+            let (elem, attr) = split_attr(path);
+            // The same key twice repeats the element: valueList=1,valueList=2.
+            if attr.is_none() && elem.contains("valueList") {
+                item.append(elem).text = Some(v);
+            } else if item.has(path) {
+                return Err(err(format!("{name} is given twice")));
+            } else {
+                item.set(path, v);
             }
         }
         Ok(())
@@ -112,17 +110,12 @@ impl Builder {
         self.root.enter(path);
     }
 
-    /// Adds a fixed attribute, but only next to values the user supplied.
+    /// Adds a fixed value, but only next to values the user supplied, and not if `--set` has given another one.
     pub fn constant(&mut self, path: &str, value: Value) {
         let (elem, attr) = split_attr(path);
-        match attr {
-            Some(a) => {
-                if let Some(node) = self.root.find(elem) {
-                    node.attrs.push((a.into(), value));
-                }
-            }
-            None if !self.is_empty() => self.root.set(elem, value),
-            None => {}
+        let wanted = if attr.is_some() { self.root.find(elem).is_some() } else { !self.is_empty() };
+        if wanted && !self.root.has(path) {
+            self.root.set(path, value);
         }
     }
 
@@ -173,8 +166,17 @@ impl Node {
         })
     }
 
-    fn find(&mut self, path: &str) -> Option<&mut Node> {
-        path.split('/').filter(|s| !s.is_empty()).try_fold(self, |node, step| node.children.iter_mut().find(|c| c.name == step))
+    fn find(&self, path: &str) -> Option<&Node> {
+        path.split('/').filter(|s| !s.is_empty()).try_fold(self, |node, step| node.children.iter().find(|c| c.name == step))
+    }
+
+    /// Whether the attribute or element at `path` has a value.
+    fn has(&self, path: &str) -> bool {
+        let (elem, attr) = split_attr(path);
+        self.find(elem).is_some_and(|n| match attr {
+            Some(a) => n.attrs.iter().any(|(k, _)| k == a),
+            None => n.text.is_some(),
+        })
     }
 
     /// Adds another element at `path`, creating its parents.
@@ -428,6 +430,29 @@ mod tests {
         b.list(&field("list", "rule/project@id", &[]), &["p".into()]);
         b.constant("rule@mode", "add".into());
         assert_eq!(b.finish(), "<tsRequest><rule mode=\"add\"><project id=\"p\"/></rule></tsRequest>");
+    }
+
+    #[test]
+    fn nothing_is_written_twice() {
+        let mut b = Builder::new(Format::Xml);
+        b.assign("rule@mode=mine").unwrap();
+        b.constant("rule@mode", "add".into());
+        assert_eq!(b.finish(), "<tsRequest><rule mode=\"mine\"/></tsRequest>");
+        let mut b = Builder::new(Format::Json);
+        b.assign("id=5").unwrap();
+        b.constant("id", 3.into());
+        assert_eq!(b.finish(), r#"{"id":5}"#);
+
+        let c = field("struct", "connection", CONNECTION);
+        for twice in ["serverAddress=a,serverAddress=b", "password=a,password=b", r#"{"serverPort":[1,2]}"#] {
+            let e = Builder::new(Format::Xml).structure(&c, twice).unwrap_err().to_string();
+            assert!(e.contains("is given twice"), "{e}");
+        }
+        let list = field("struct", "items", &[("ios", "/iosConfig/valueList", "string"), ("id", "itemId", "string")]);
+        let mut b = Builder::new(Format::Json);
+        b.structure(&list, "ios=1,ios=2,id=x").unwrap();
+        assert_eq!(b.finish(), r#"{"items":[{"iosConfig":{"valueList":["1","2"]},"itemId":"x"}]}"#);
+        assert!(b.structure(&list, "id=x,id=y").is_err());
     }
 
     #[test]

@@ -152,8 +152,13 @@ fn origin(url: &str) -> &str {
 }
 
 fn resolve(base: &str, location: &str) -> String {
-    if location.contains("://") {
-        location.into()
+    // A query may contain a whole address: /login?next=https://...
+    let absolute = location.split_once("://").filter(|(scheme, _)| {
+        scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+            && scheme.chars().all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    if let Some((scheme, rest)) = absolute {
+        format!("{}://{rest}", scheme.to_ascii_lowercase())
     } else if let Some(rest) = location.strip_prefix("//") {
         format!("{}://{rest}", base.split("://").next().unwrap_or("https"))
     } else if location.starts_with('/') {
@@ -168,11 +173,18 @@ fn resolve(base: &str, location: &str) -> String {
 fn disposition_name(header: &str) -> Option<String> {
     let mut plain = None;
     let mut extended = None;
-    for part in header.split(';').map(str::trim) {
+    let (mut quoted, mut escaped) = (false, false);
+    let parts = header.split(|c| {
+        quoted ^= c == '"' && !escaped;
+        escaped = quoted && c == '\\' && !escaped;
+        c == ';' && !quoted
+    });
+    for part in parts.map(str::trim) {
         let Some((k, v)) = part.split_once('=') else { continue };
-        let v = v.trim().trim_matches('"');
+        // Backslashes stay, because some servers send a whole Windows path without doubling them.
+        let v = v.trim().trim_matches('"').replace("\\\"", "\"");
         match k.trim().to_ascii_lowercase().as_str() {
-            "filename" => plain = Some(v.to_string()),
+            "filename" => plain = Some(v),
             "filename*" => extended = v.splitn(3, '\'').nth(2).map(decode),
             _ => {}
         }
@@ -210,7 +222,8 @@ fn encode_except(s: &str, keep: &str) -> String {
     out
 }
 
-fn decode(s: &str) -> String {
+/// Undoes percent-encoding.
+pub fn decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
@@ -299,6 +312,10 @@ mod tests {
         assert_eq!(name(r#"attachment; filename="C:\\Windows\\x.dll""#), "x.dll");
         assert_eq!(name("attachment; filename=\"a.twb\"; filename*=UTF-8''%EB%A7%A4%EC%B6%9C.twb"), "매출.twb");
         assert_eq!(disposition_name("attachment; filename=\"..\""), None);
+        assert_eq!(name(r#"attachment; filename="Q1; Q2.twbx"; size=3"#), "Q1; Q2.twbx");
+        assert_eq!(name(r#"attachment; filename="a\"; b.twb""#), "a_; b.twb");
+        assert_eq!(name(r#"attachment; filename="C:\dir\x.dll""#), "x.dll");
+        assert_eq!(name("attachment; filename=plain.csv; size=3"), "plain.csv");
     }
 
     #[test]
@@ -306,6 +323,9 @@ mod tests {
         assert_eq!(resolve("http://a:80/x?y", "https://a/x"), "https://a/x");
         assert_eq!(resolve("https://a/x/y?z", "/q"), "https://a/q");
         assert_eq!(resolve("https://a/x/y?z", "q"), "https://a/x/q");
+        assert_eq!(resolve("https://a/x", "/login?next=https://b/c"), "https://a/login?next=https://b/c");
+        assert_eq!(resolve("https://a/x", "//b/c?u=https://d"), "https://b/c?u=https://d");
+        assert_eq!(resolve("http://a/x", "HTTPS://b/c"), "https://b/c");
         assert_eq!(origin("https://a?x"), "https://a");
     }
 
