@@ -34,6 +34,8 @@ bictl auth status
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`). `bictl auth list`
   shows them all.
 
+- **Older than 0.6.0:** `bictl job failures`, `bictl auth list`, `--wait-timeout` and paths such as `Finance/Monthly Sales` are
+  missing, and a list ends after its first page without a warning. Offer to update.
 - **Older than 0.5.0:** `--site-id` has no effect without `--token`, although `--dry-run` shows it, and `auth status` shows the
   saved sign-in even if commands use the environment. Offer to update.
 - **Older than 0.4.0:** `--remember` and `bictl content stale` are missing, before 0.3.0 also names in place of LUIDs and
