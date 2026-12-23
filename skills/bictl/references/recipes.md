@@ -1,6 +1,6 @@
 # Recipes
 
-`LUID` stands for an ID you looked up before. Add `--dry-run` to see a request without sending it.
+`LUID` stands for the ID of an item. Where `--help` says "name or LUID", its exact name works as well. Add `--dry-run` to see a request without sending it.
 
 - [Export data, images and PDFs](#export-data-images-and-pdfs)
 - [Publish and download](#publish-and-download)

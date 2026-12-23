@@ -99,6 +99,9 @@ Things that work everywhere:
 - **`--read-only`** refuses every command that may change something before it is sent. Set `BICTL_READ_ONLY=1` to have it on
   all the time. It prevents mistakes, but it is not a lock: whoever can run `bictl` can also leave it out. If a user must
   not be able to change anything, sign in as a Tableau user without those rights.
+- **Names instead of LUIDs:** where `--help` says `NAME|LUID` or "name or LUID", the exact name also works, for example
+  `bictl workbook refresh 'Monthly Sales'`. If several items have the name, the command stops and lists them. This works for
+  workbooks, data sources, views, custom views, flows, projects, users, groups and group sets.
 - **`--all`** fetches every page of a list.
 - **`--wait`** waits for the job a command starts and fails if the job fails.
 - **Commands that delete or replace something** ask first. Scripts need `--yes`.
@@ -123,11 +126,11 @@ Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage or
 [VizQL Data Service](https://help.tableau.com/current/api/vizql-data-service/en-us/index.html), without a view:
 
 ```sh
-bictl datasource fields LUID -o table
-bictl datasource query LUID --fields 'Region,SUM(Sales) AS Total' --sort 'Total:desc' -o csv
-bictl datasource query LUID --fields 'Category,SUM(Sales)' --filter 'Region=East,West' --period 'Order Date=last month'
-bictl datasource query LUID --fields 'YEAR(Order Date)' --calc 'Margin=SUM([Profit])/SUM([Sales])' --filter 'Sales>=100'
-bictl datasource query LUID --query @query.json -o csv -O rows.csv
+bictl datasource fields Superstore -o table
+bictl datasource query Superstore --fields 'Region,SUM(Sales) AS Total' --sort 'Total:desc' -o csv
+bictl datasource query Superstore --fields 'Category,SUM(Sales)' --filter 'Region=East,West' --period 'Order Date=last month'
+bictl datasource query Superstore --fields 'YEAR(Order Date)' --calc 'Margin=SUM([Profit])/SUM([Sales])' --filter 'Sales>=100'
+bictl datasource query Superstore --query @query.json -o csv -O rows.csv
 ```
 
 - `fields` lists the names to use. A measure needs a function such as `SUM`; the rows are grouped by the other fields.

@@ -63,6 +63,8 @@ pub struct Context<'a> {
     pub catalog: &'a Catalog,
     pub client: Client,
     pub g: Globals,
+    /// Lines that `--dry-run` shows before the request.
+    pub notes: Vec<String>,
     session: Option<Session>,
     /// Name under which the session is saved.
     slot: String,
@@ -113,7 +115,7 @@ impl<'a> Context<'a> {
         let timeout = *m.get_one::<u64>("g:timeout").unwrap_or(&300);
         let client = Client::new(timeout, m.get_flag("g:insecure"), m.get_flag("g:verbose"));
         let g = Globals::from(m);
-        Context { catalog, client, slot: g.profile.clone(), g, session: None }
+        Context { catalog, client, slot: g.profile.clone(), g, notes: Vec::new(), session: None }
     }
 
     /// The session for this command: `--token`, then credentials in the environment, then the saved sign-in.

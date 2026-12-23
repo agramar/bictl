@@ -5,6 +5,7 @@ use crate::{
     catalog::{Format, Operation},
     error::{Error, Result},
     http::{encode, encode_query, multipart, uuid, Part, Payload, Request, Response, TOKEN_HEADER},
+    names::{self, Names},
     output,
     redact::redact,
     session::{api_error, decode, parse, Context, Output, Session},
@@ -76,7 +77,8 @@ fn only_reads(method: &str, path: &str) -> bool {
 
 pub fn run(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
     guard(ctx, &op.command(), op.reads)?;
-    let mut plan = Plan::new(op, m, ctx.g.dry_run)?;
+    let names = names::resolve(ctx, op, m)?;
+    let mut plan = Plan::new(op, m, ctx.g.dry_run, &names)?;
     if ctx.g.dry_run {
         let s = if op.is_public() { ctx.server_only()? } else { ctx.session()? };
         return plan.show(ctx, &s);
@@ -114,7 +116,7 @@ pub fn run(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
 }
 
 impl<'a> Plan<'a> {
-    fn new(op: &'a Operation, m: &ArgMatches, dry: bool) -> Result<Self> {
+    fn new(op: &'a Operation, m: &ArgMatches, dry: bool, names: &Names) -> Result<Self> {
         let mut plan = Plan {
             op,
             path: HashMap::new(),
@@ -129,10 +131,10 @@ impl<'a> Plan<'a> {
             upload: None,
             preview: String::new(),
         };
-        plan.read_path(m)?;
-        plan.read_query(m)?;
+        plan.read_path(m, names)?;
+        plan.read_query(m, names)?;
         let mut file = text(m, "file").map(|p| Upload::open(p, m)).transpose()?;
-        let body = plan.read_body(m, dry, file.as_ref())?;
+        let body = plan.read_body(m, dry, file.as_ref(), names)?;
         if let Some((_, data)) = body.as_ref().filter(|_| dry) {
             plan.preview = redact(data);
         }
@@ -187,25 +189,25 @@ impl<'a> Plan<'a> {
         Ok(plan)
     }
 
-    fn read_path(&mut self, m: &ArgMatches) -> Result<()> {
+    fn read_path(&mut self, m: &ArgMatches, names: &Names) -> Result<()> {
         for p in &self.op.params {
             if let Some(v) = text(m, &format!("p:{}", p.name)) {
                 if v.is_empty() || v == "." || v == ".." {
                     return Err(Error::Usage(format!("{} must not be '{v}'", p.name.to_uppercase())));
                 }
-                self.path.insert(p.name.clone(), v.into());
+                self.path.insert(p.name.clone(), names.get(&p.name, v));
             }
         }
         if self.op.has_grantee() {
             let (kind, id) = match (text(m, "user"), text(m, "group")) {
-                (Some(u), _) => ("users", u),
-                (_, Some(g)) => ("groups", g),
+                (Some(u), _) => ("users", names.get("user-id", u)),
+                (_, Some(g)) => ("groups", names.get("group-id", g)),
                 _ => return Err(Error::Usage("name the grantee with --user-id or --group-id".into())),
             };
             let mode = if text(m, "mode").is_some_and(|v| v.eq_ignore_ascii_case("deny")) { "Deny" } else { "Allow" };
             for (k, v) in [
                 ("grantee-type", kind),
-                ("grantee-id", id),
+                ("grantee-id", &id),
                 ("capability-name", text(m, "capability").unwrap_or_default()),
                 ("capability-mode", mode),
             ] {
@@ -215,7 +217,7 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
-    fn read_query(&mut self, m: &ArgMatches) -> Result<()> {
+    fn read_query(&mut self, m: &ArgMatches, names: &Names) -> Result<()> {
         for (k, v) in &self.op.query_const {
             self.query.push((k.clone(), v.clone()));
         }
@@ -234,7 +236,7 @@ impl<'a> Plan<'a> {
                     }
                     "bool" if v != "true" && v != "false" => return Err(bad("true or false")),
                     "int" if v.parse::<i64>().is_err() => return Err(bad("a whole number")),
-                    _ => self.query.push((q.key.clone(), v)),
+                    _ => self.query.push((q.key.clone(), names.get(&q.flag, &v))),
                 }
             }
         }
@@ -246,7 +248,7 @@ impl<'a> Plan<'a> {
     }
 
     /// The content type and text of the request document.
-    fn read_body(&self, m: &ArgMatches, dry: bool, file: Option<&Upload>) -> Result<Option<(String, String)>> {
+    fn read_body(&self, m: &ArgMatches, dry: bool, file: Option<&Upload>, names: &Names) -> Result<Option<(String, String)>> {
         let Some(spec) = &self.op.body else { return Ok(None) };
         let sets = many(m, "set");
         let fields: Vec<_> = spec.fields.iter().enumerate().filter(|(_, f)| f.kind != "const" && f.kind != "ensure").collect();
@@ -272,6 +274,7 @@ impl<'a> Plan<'a> {
             return Ok(Some((content_type.into(), raw)));
         }
 
+        let ids = |flag: &str| many(m, flag).iter().map(|v| names.get(flag, v)).collect();
         let mut b = Builder::new(spec.format);
         let publish = self.op.file.as_ref().is_some_and(|f| f.mode == "publish");
         for (i, f) in spec.fields.iter().enumerate() {
@@ -282,16 +285,16 @@ impl<'a> Plan<'a> {
                 "grants" => {
                     if given(i, "grants") || sets.is_empty() {
                         b.grants(&Grants {
-                            users: many(m, "user-id"),
-                            groups: many(m, "group-id"),
-                            group_sets: many(m, "group-set-id"),
+                            users: ids("user-id"),
+                            groups: ids("group-id"),
+                            group_sets: ids("group-set-id"),
                             allow: many(m, "allow"),
                             deny: many(m, "deny"),
                         })?;
                     }
                 }
                 "list" => {
-                    let read = |v: String| if f.takes_file() { read_argument(&v) } else { Ok(v) };
+                    let read = |v: String| if f.takes_file() { read_argument(&v) } else { Ok(names.get(&f.flag, &v)) };
                     b.list(f, &many(m, &id).into_iter().map(read).collect::<Result<Vec<_>>>()?);
                 }
                 "struct" => {
@@ -304,7 +307,7 @@ impl<'a> Plan<'a> {
                         Some(_) if dry && f.secret => "***".into(),
                         Some("-") if f.secret => read_secret(&f.flag)?,
                         Some(v) if f.takes_file() => read_argument(v)?,
-                        Some(v) => v.into(),
+                        Some(v) => names.get(&f.flag, v),
                         // A published file is named after itself unless told otherwise.
                         None if publish && f.flag == "name" => match file.and_then(|f| f.name.rsplit_once('.')) {
                             Some((stem, _)) => stem.into(),
@@ -382,7 +385,7 @@ impl<'a> Plan<'a> {
     }
 
     fn show(&mut self, ctx: &Context, s: &Session) -> Result<()> {
-        let mut out = String::new();
+        let mut out = notes(ctx);
         if let Some(u) = self.upload.take() {
             let chunks = u.size.div_ceil(u.chunk as u64).max(1);
             out.push_str(&format!("# {} ({} bytes) is uploaded first in {chunks} part(s)\n", u.name, u.size));
@@ -393,6 +396,10 @@ impl<'a> Plan<'a> {
         out.push_str(&show_request(&req, &self.preview.replace("{site-id}", site), !self.op.is_public()));
         output::write(&ctx.g, out.as_bytes())
     }
+}
+
+fn notes(ctx: &Context) -> String {
+    ctx.notes.iter().map(|n| format!("{n}\n")).collect()
 }
 
 /// A request as text, without the token. Secrets in `body` are already masked.
@@ -440,7 +447,7 @@ impl Context<'_> {
     }
 
     /// A request to one of the XML methods of the site.
-    fn site_request(&mut self, method: &str, path: &str, body: Option<Payload>) -> Result<Value> {
+    pub fn site_request(&mut self, method: &str, path: &str, body: Option<Payload>) -> Result<Value> {
         let mut res = self.call(&|s| Request {
             method: method.into(),
             url: format!("{}/api/{}/sites/{}/{path}", s.server, s.api_version, s.site_id),
@@ -462,7 +469,7 @@ pub fn post_json(ctx: &mut Context, path: &str, body: &Value) -> Result<Option<S
     };
     if ctx.g.dry_run {
         let s = ctx.session()?;
-        output::write(&ctx.g, show_request(&make(&s), &redact(&body), true).as_bytes())?;
+        output::write(&ctx.g, (notes(ctx) + &show_request(&make(&s), &redact(&body), true)).as_bytes())?;
         return Ok(None);
     }
     let mut res = ctx.call(&make)?;
@@ -857,7 +864,7 @@ mod tests {
             let name = op.command();
             let args = arguments(op);
             let m = cli::operation(op).try_get_matches_from(&args).unwrap_or_else(|e| panic!("{name}: {e}"));
-            let plan = Plan::new(op, &m, true).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let plan = Plan::new(op, &m, true, &Names::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
             let req = plan.request(&session);
             assert!(!req.url.contains(['{', '}', ' ']), "{name}: {}", req.url);
             assert!(req.url.starts_with("https://x/api/"), "{name}: {}", req.url);
@@ -890,7 +897,7 @@ mod tests {
         let plan = |group: &str, name: &str, args: &[&str]| {
             let op = catalog.find(group, name).unwrap();
             let m = cli::operation(op).try_get_matches_from([name].iter().chain(args)).unwrap();
-            Plan::new(op, &m, true).map(|p| p.preview)
+            Plan::new(op, &m, true, &Names::default()).map(|p| p.preview)
         };
         assert!(plan("workbook", "update", &["w"]).unwrap_err().to_string().contains("--name"));
         assert_eq!(plan("workbook", "refresh", &["w"]).unwrap(), "<tsRequest/>");

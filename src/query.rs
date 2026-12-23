@@ -3,7 +3,7 @@
 use crate::{
     error::{Error, Result},
     exec::{many, post_json, read_argument, text},
-    output,
+    names, output,
     session::{api_error, Context, Output},
 };
 use clap::ArgMatches;
@@ -35,7 +35,8 @@ const FUNCTIONS: &[&str] = &[
 ];
 
 pub fn fields(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
-    let body = json!({ "datasource": { "datasourceLuid": text(m, "datasource") } });
+    let id = names::datasource(ctx, text(m, "datasource").unwrap_or_default())?;
+    let body = json!({ "datasource": { "datasourceLuid": id } });
     let Some(answer) = post_json(ctx, &format!("{SERVICE}/read-metadata"), &body)? else { return Ok(()) };
     if ctx.g.output == Output::Raw {
         return output::write(&ctx.g, answer.as_bytes());
@@ -64,7 +65,8 @@ pub fn query(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
             .into(),
         None => build(&many(m, "fields"), &many(m, "calc"), &many(m, "filter"), &many(m, "period"), &many(m, "sort"))?,
     };
-    let mut body = json!({ "datasource": { "datasourceLuid": text(m, "datasource") }, "query": query });
+    let id = names::datasource(ctx, text(m, "datasource").unwrap_or_default())?;
+    let mut body = json!({ "datasource": { "datasourceLuid": id }, "query": query });
     if let Some(limit) = m.get_one::<u32>("limit") {
         body["options"] = json!({ "rowLimit": limit });
     }
