@@ -1,6 +1,6 @@
 ---
 name: bictl
-description: Work with Tableau Server or Tableau Cloud from the command line through bictl, an unofficial client for the whole Tableau REST API. Use this skill whenever a task touches a Tableau site - finding, publishing, downloading or deleting workbooks, data sources, views and flows; exporting view data, images or PDFs; refreshing extracts and checking failed jobs; managing users, groups, projects, permissions, schedules, subscriptions, tags, webhooks or Pulse metrics; or querying the Metadata API for lineage - even if the user only says "our dashboards" or "the Tableau server" and does not name bictl. Not for designing a workbook in Tableau Desktop or writing calculated fields.
+description: Work with Tableau Server or Tableau Cloud from the command line through bictl, an unofficial client for the whole Tableau REST API. Use this skill whenever a task touches a Tableau site - finding, publishing, downloading or deleting workbooks, data sources, views and flows; exporting view data, images or PDFs; refreshing extracts and checking failed jobs; managing users, groups, projects, permissions, schedules, subscriptions, tags, webhooks or Pulse metrics; querying the data of a published data source; or finding lineage with the Metadata API - even if the user only says "our dashboards" or "the Tableau server" and does not name bictl. Not for designing a workbook in Tableau Desktop or writing calculated fields.
 ---
 
 # bictl
@@ -45,7 +45,7 @@ bictl workbook publish --help
 lists the options, the accepted values, the API version it needs and whether it only works on Tableau Cloud or Server.
 
 `references/recipes.md` has tested commands for common jobs: exports, publishing, refreshes, failed jobs, permissions, users,
-and lineage through the Metadata API. Read it when the task is one of those.
+queries to data sources, and lineage through the Metadata API. Read it when the task is one of those.
 
 ## 3. Turn names into LUIDs
 
@@ -123,6 +123,26 @@ For other questions about fields, formulas or many items at once, write a GraphQ
 `bictl metadata schema TYPE -o csv --columns name,type` instead of guessing them; one wrong field fails the whole query.
 `references/recipes.md` has examples. A "warning:" line means that results are missing: narrow the query or fetch it in pages
 before you report it as complete.
+
+## 8. Questions about the data
+
+"What were the sales by region last month?" is a query to a published data source. It needs no view:
+
+```sh
+bictl datasource fields LUID -o csv --columns name,type,role
+bictl datasource query LUID --fields 'Region,SUM(Sales)' --period 'Order Date=last month' --sort 'SUM(Sales):desc' -o csv
+```
+
+- Look the names up with `fields` first; do not guess them. Put a name in brackets if it contains a comma or an operator:
+  `[Sales, net]`.
+- Give every measure a function (`SUM`, `AVG`, `COUNTD` ...). Without one the result has a row for every single value.
+- Let Tableau calculate: ask for sums and use filters instead of reading all rows. A site can answer only 100 queries per hour
+  for each Creator license.
+- "rows are missing" with exit code 1 means that the printed rows are only a part. Do not report totals from them.
+- An error about API Access is a permission of the data source. Tell the user; its owner or an administrator can set it.
+- Say which data source, filters and period a number comes from.
+
+More examples are in `references/recipes.md`.
 
 ## When no option fits
 

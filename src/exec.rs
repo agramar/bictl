@@ -24,8 +24,14 @@ const SINGLE_REQUEST_LIMIT: u64 = 64 * 1024 * 1024;
 const MAX_CHUNKS: u64 = 1000;
 
 /// Paths for `bictl api post` that only answer queries.
-const READING_PATHS: &[&str] =
-    &["api/metadata/graphql", "api/v1/vizql-data-service/query-datasource", "api/v1/vizql-data-service/read-metadata"];
+const READING_PATHS: &[&str] = &[
+    "api/metadata/graphql",
+    "api/v1/vizql-data-service/query-datasource",
+    "api/v1/vizql-data-service/read-metadata",
+    "api/v1/vizql-data-service/get-datasource-model",
+    "api/v1/vizql-data-service/list-supported-functions",
+    "api/v1/vizql-data-service/user-has-query-permissions",
+];
 
 struct Upload {
     path: String,
@@ -390,7 +396,7 @@ impl<'a> Plan<'a> {
 }
 
 /// A request as text, without the token. Secrets in `body` are already masked.
-pub fn show_request(req: &Request, body: &str, token: bool) -> String {
+fn show_request(req: &Request, body: &str, token: bool) -> String {
     let mut out = format!("{} {}\n", req.method, req.url);
     for (k, v) in &req.headers {
         if k == TOKEN_HEADER {
@@ -422,7 +428,7 @@ impl Upload {
 
 impl Context<'_> {
     /// Sends a request, signing in again once if the session has expired and credentials are in the environment.
-    pub fn call(&mut self, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
+    fn call(&mut self, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
         let s = self.session()?;
         let res = self.client.send(make(&s))?;
         if res.status == 401 {
@@ -443,6 +449,28 @@ impl Context<'_> {
         })?;
         parse(&mut res)
     }
+}
+
+/// The text of the answer to a JSON request that only reads, or `None` if `--dry-run` showed the request instead.
+pub fn post_json(ctx: &mut Context, path: &str, body: &Value) -> Result<Option<String>> {
+    let body = body.to_string();
+    let make = |s: &Session| Request {
+        method: "POST".into(),
+        url: format!("{}/{path}", s.server),
+        headers: vec![("Accept".into(), "application/json".into()), (TOKEN_HEADER.into(), s.token.clone())],
+        body: Some(Payload { content_type: "application/json".into(), data: body.clone().into_bytes() }),
+    };
+    if ctx.g.dry_run {
+        let s = ctx.session()?;
+        output::write(&ctx.g, show_request(&make(&s), &redact(&body), true).as_bytes())?;
+        return Ok(None);
+    }
+    let mut res = ctx.call(&make)?;
+    let text = res.text()?;
+    if res.status >= 300 {
+        return Err(api_error(res.status, &text));
+    }
+    Ok(Some(text))
 }
 
 /// Sends a file through the upload API and returns the upload session ID.

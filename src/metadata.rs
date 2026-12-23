@@ -2,11 +2,9 @@
 
 use crate::{
     error::{Error, Result},
-    exec::{flag, many, read_argument, show_request, text},
-    http::{Payload, Request, TOKEN_HEADER},
+    exec::{flag, many, post_json, read_argument, text},
     output,
-    redact::redact,
-    session::{api_error, Context, Output, Session},
+    session::{Context, Output},
 };
 use clap::ArgMatches;
 use serde_json::{json, Map, Value};
@@ -44,23 +42,8 @@ impl Answer {
 
 /// `None` if `--dry-run` showed the request instead.
 fn send(ctx: &mut Context, query: &str, variables: &Map<String, Value>) -> Result<Option<Answer>> {
-    let body = json!({ "query": query, "variables": variables }).to_string();
-    let make = |s: &Session| Request {
-        method: "POST".into(),
-        url: format!("{}/api/metadata/graphql", s.server),
-        headers: vec![("Accept".into(), "application/json".into()), (TOKEN_HEADER.into(), s.token.clone())],
-        body: Some(Payload { content_type: "application/json".into(), data: body.clone().into_bytes() }),
-    };
-    if ctx.g.dry_run {
-        let s = ctx.session()?;
-        output::write(&ctx.g, show_request(&make(&s), &redact(&body), true).as_bytes())?;
-        return Ok(None);
-    }
-    let mut res = ctx.call(&make)?;
-    let text = res.text()?;
-    if res.status >= 300 {
-        return Err(api_error(res.status, &text));
-    }
+    let body = json!({ "query": query, "variables": variables });
+    let Some(text) = post_json(ctx, "api/metadata/graphql", &body)? else { return Ok(None) };
     let mut v: Value = serde_json::from_str(&text)
         .map_err(|_| Error::Other("the server has no Metadata API at this address, or it is turned off".into()))?;
     let mut errors = Vec::new();
