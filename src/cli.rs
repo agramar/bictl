@@ -6,7 +6,7 @@ use crate::{
 };
 use clap::{
     builder::{FalseyValueParser, PossibleValuesParser},
-    value_parser, Arg, ArgAction, Command,
+    value_parser, Arg, ArgAction, ArgGroup, Command,
 };
 
 const AFTER_HELP: &str = "\
@@ -122,9 +122,66 @@ fn extra(group: &str, g: Command) -> Command {
                 .arg(Arg::new("file").value_name("FILE").required(true).help("File to upload"))
                 .arg(chunk_arg()),
         ),
+        "datasource" => g.subcommands(data_service()),
         "metadata" => g.subcommands(metadata_api()),
         _ => g,
     }
+}
+
+fn data_service() -> Vec<Command> {
+    const NEEDS: &str =
+        "This uses VizQL Data Service. You need the API Access permission for the data source. A site can answer 100 queries \
+                         per hour for each Creator license.\n\nJWT scope: tableau:viz_data_service:read";
+    let datasource = || Arg::new("datasource").value_name("DATASOURCE-ID").required(true).help("Data source LUID");
+    let list = |id: &'static str, value: &'static str, help: &'static str| {
+        Arg::new(id).long(id).value_name(value).action(ArgAction::Append).allow_hyphen_values(true).help(help)
+    };
+    vec![
+        Command::new("fields")
+            .about("List the fields of a data source that can be queried")
+            .long_about(format!(
+                "List the fields of a data source that can be queried.\n\n`--output raw` shows everything the server knows about them, \
+                 and the parameters.\n\n{NEEDS}"
+            ))
+            .arg(datasource()),
+        Command::new("query")
+            .about("Read the data of a published data source")
+            .long_about(format!(
+                "Read the data of a published data source.\n\nThe rows are grouped by the fields without a function. Put a name in \
+                 brackets if it contains one of the characters of these options, for example [Sales, net].\n\n{NEEDS}"
+            ))
+            .arg(datasource())
+            .arg(list("fields", "A,B", "Fields to read, for example 'Region,SUM(Sales) AS Total,YEAR(Order Date)'; repeatable"))
+            .arg(list("calc", "NAME=FORMULA", "Add a calculation, for example 'Margin=SUM([Profit])/SUM([Sales])'; repeatable"))
+            .arg(list(
+                "filter",
+                "FIELD=VALUE",
+                "Keep rows with one of these values, for example 'Region=East,West'. Other operators: != and ~ (contains), and >= and \
+                 <= for numbers and dates. Double quotes make a number a text; repeatable",
+            ))
+            .arg(list(
+                "period",
+                "FIELD=PERIOD",
+                "Keep rows of a period, for example 'Order Date=last month', 'last 3 months', 'this year' or 'year to date'; \
+                 'last 3 months' includes the current one; repeatable",
+            ))
+            .arg(list("sort", "FIELD:desc", "Sort by these fields, written as in --fields, for example 'SUM(Sales):desc,Region'"))
+            .arg(
+                Arg::new("limit")
+                    .long("limit")
+                    .value_name("N")
+                    .value_parser(clap::value_parser!(u32).range(1..))
+                    .help("Return at most this many rows; needs Tableau 2026.1"),
+            )
+            .arg(
+                Arg::new("query")
+                    .long("query")
+                    .value_name("JSON|@FILE|-")
+                    .conflicts_with_all(["fields", "calc", "filter", "period", "sort"])
+                    .help("A whole query with fields, filters and parameters, for everything the other options cannot do"),
+            )
+            .group(ArgGroup::new("what").args(["fields", "calc", "query"]).multiple(true).required(true)),
+    ]
 }
 
 fn metadata_api() -> Vec<Command> {

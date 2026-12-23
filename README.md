@@ -117,6 +117,25 @@ bictl api get '/api/{api-version}/sites/{site-id}/jobs' --param pageSize=10
 
 Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage or refused by `--read-only`, 3 not signed in.
 
+### Data of a data source
+
+`datasource query` reads the rows behind a published data source with
+[VizQL Data Service](https://help.tableau.com/current/api/vizql-data-service/en-us/index.html), without a view:
+
+```sh
+bictl datasource fields LUID -o table
+bictl datasource query LUID --fields 'Region,SUM(Sales) AS Total' --sort 'Total:desc' -o csv
+bictl datasource query LUID --fields 'Category,SUM(Sales)' --filter 'Region=East,West' --period 'Order Date=last month'
+bictl datasource query LUID --fields 'YEAR(Order Date)' --calc 'Margin=SUM([Profit])/SUM([Sales])' --filter 'Sales>=100'
+bictl datasource query LUID --query @query.json -o csv -O rows.csv
+```
+
+- `fields` lists the names to use. A measure needs a function such as `SUM`; the rows are grouped by the other fields.
+- `--filter` knows `=`, `!=` and `~` (contains) for values, and `>=` and `<=` for numbers and dates.
+- `--query` sends a query that you wrote yourself, for table calculations, bins, top 10 lists and parameters.
+- You need the API Access permission for the data source. Tableau limits a site to 100 queries per hour for each Creator
+  license.
+
 ### Metadata API
 
 The [Metadata API](https://help.tableau.com/current/api/metadata_api/en-us/index.html) knows which tables, data sources, flows
@@ -156,8 +175,8 @@ or a token with no more rights than the task needs.
 
 - Tableau decides which methods a server, site role and API version supports. `--help` shows what the reference says.
 - Methods retired by Tableau (metrics, Ask Data lenses, dashboard extension settings) are included for older servers.
-- VizQL Data Service and Tableau Cloud Manager have references of their own and no commands here. Those on the same server
-  are reachable with `bictl api`.
+- `datasource query` does not read data sources inside workbooks, or those that ask for a database password.
+- Tableau Cloud Manager has a reference of its own and no commands here.
 
 ## Develop
 

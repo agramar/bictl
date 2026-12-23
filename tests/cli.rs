@@ -459,6 +459,7 @@ fn documented_examples_are_valid() {
     }
     std::fs::write(f.dir.join("spec.json"), "{}").unwrap();
     std::fs::write(f.dir.join("query.graphql"), "{ workbooks { name } }").unwrap();
+    std::fs::write(f.dir.join("query.json"), r#"{"fields":[]}"#).unwrap();
     let docs = [
         include_str!("../README.md"),
         include_str!("../skills/bictl/SKILL.md"),
@@ -642,6 +643,76 @@ fn shows_lineage() {
     assert!(err.contains("2 workbooks have the name Sales") && err.contains("w2  project B"), "{err}");
     assert!(f.fails(&["metadata", "lineage", "table", "none"], 1).contains("no table with the name none"));
     f.fails(&["metadata", "lineage", "view", "x"], 2);
+}
+
+#[test]
+fn queries_data_sources() {
+    let f = Fixture::new(|r| match r.path.as_str() {
+        "/api/v1/vizql-data-service/read-metadata" => Some(json(json!({ "data": [
+            { "fieldName": "x_1", "fieldCaption": "지역", "dataType": "STRING", "fieldRole": "DIMENSION", "defaultAggregation": "COUNT", "logicalTableId": "t" },
+            { "fieldName": "x_2", "fieldCaption": "Margin", "dataType": "REAL", "fieldRole": "MEASURE", "defaultAggregation": "SUM", "formula": "[a]/[b]" }
+        ], "extraData": { "parameters": [] } }))),
+        "/api/v1/vizql-data-service/query-datasource" => {
+            let query = sent(r)["query"].to_string();
+            Some(if query.contains("Unknown") {
+                Reply(
+                    400,
+                    vec![("Content-Type", "application/json".into())],
+                    br#"{"errorCode":"400803","message":"Unknown Field: Unknown."}"#.to_vec(),
+                )
+            } else if query.contains("Broken") {
+                json(json!({ "data": [{ "Broken": 1 }], "error": { "errorCode": "500000", "debug": null } }))
+            } else if query.contains("Cut") {
+                Reply(200, vec![("Content-Type", "application/json".into())], br#"{"data":[{"Cut":1},"#.to_vec())
+            } else if query.contains("Nothing") {
+                json(json!({ "data": [] }))
+            } else {
+                json(json!({ "data": [{ "지역": "동부", "SUM(Sales)": 1378840.5509999855 }, { "지역": null, "SUM(Sales)": 2 }] }))
+            })
+        }
+        _ => None,
+    });
+    f.login();
+    assert_eq!(
+        f.ok(&["datasource", "fields", "d1", "-o", "csv", "--read-only"]),
+        "name,type,role,aggregation,formula\n지역,STRING,DIMENSION,COUNT,\nMargin,REAL,MEASURE,SUM,[a]/[b]\n"
+    );
+    assert!(f.ok(&["datasource", "fields", "d1", "-o", "raw"]).contains("logicalTableId"));
+
+    let args =
+        ["datasource", "query", "d1", "--fields", "지역,SUM(Sales)", "--sort", "SUM(Sales):desc", "--limit", "5", "--read-only"];
+    assert_eq!(f.ok(&[&args[..], &["-o", "csv"]].concat()), "지역,SUM(Sales)\n동부,1378840.5509999855\n,2\n");
+    let r = f.requests().pop().unwrap();
+    assert_eq!(
+        sent(&r),
+        json!({ "datasource": { "datasourceLuid": "d1" }, "options": { "rowLimit": 5 }, "query": { "fields": [
+            { "fieldCaption": "지역" },
+            { "fieldCaption": "Sales", "function": "SUM", "sortDirection": "DESC", "sortPriority": 1 }
+        ] } })
+    );
+    let rows: Value = serde_json::from_str(&f.ok(&args)).unwrap();
+    assert_eq!(rows[0]["지역"], "동부");
+    assert_eq!(f.ok(&["datasource", "query", "d1", "--fields", "Nothing"]), "[]\n");
+    f.ok(&["datasource", "query", "d1", "--query", r#"{"fields":[{"fieldCaption":"a"}]}"#]);
+    assert_eq!(sent(f.requests().last().unwrap())["query"], json!({ "fields": [{ "fieldCaption": "a" }] }));
+
+    assert!(f
+        .fails(&["datasource", "query", "d1", "--fields", "Unknown"], 1)
+        .contains("Unknown Field: Unknown. (HTTP 400, code 400803)"));
+    // The rows before a failure are printed, but the command does not succeed.
+    let out = f.run(&["datasource", "query", "d1", "--fields", "Broken", "-o", "csv"]);
+    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()), (Some(1), "Broken\n1\n"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("rows are missing"));
+    assert!(f.fails(&["datasource", "query", "d1", "--fields", "Cut"], 1).contains("not complete JSON"));
+
+    let count = f.requests().len();
+    f.fails(&["datasource", "query", "d1"], 2);
+    f.fails(&["datasource", "query", "d1", "--query", "{}", "--fields", "a"], 2);
+    f.fails(&["datasource", "query", "d1", "--query", "[]"], 2);
+    f.fails(&["datasource", "query", "d1", "--fields", "a", "--limit", "0"], 2);
+    let shown = f.ok(&["datasource", "query", "d1", "--fields", "a", "--dry-run"]);
+    assert!(shown.starts_with("POST ") && shown.contains("X-Tableau-Auth: ***") && !shown.contains(TOKEN), "{shown}");
+    assert_eq!(f.requests().len(), count);
 }
 
 #[test]

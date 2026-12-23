@@ -8,6 +8,7 @@
 - [Permissions](#permissions)
 - [Users and groups](#users-and-groups)
 - [Inventory and usage](#inventory-and-usage)
+- [Query a data source](#query-a-data-source)
 - [Lineage with the Metadata API](#lineage-with-the-metadata-api)
 - [Schedules, subscriptions and tags](#schedules-subscriptions-and-tags)
 
@@ -99,6 +100,24 @@ bictl view list --include-usage-statistics --all -o csv --columns id,name,workbo
 bictl datasource list --all -o csv --columns id,name,type,isCertified,updatedAt -O datasources.csv
 bictl content search --terms revenue
 ```
+
+## Query a data source
+
+```sh
+bictl datasource fields LUID -o csv --columns name,type,role,aggregation
+bictl datasource query LUID --fields 'TRUNC_MONTH(Order Date),SUM(Sales)' --period 'Order Date=this year' -o csv
+bictl datasource query LUID --fields 'Region,COUNTD(Customer ID) AS Customers' --filter 'Segment!=Consumer' -o csv
+bictl datasource query LUID --fields 'Product Name,SUM(Profit)' --filter 'SUM(Profit)<=0' --sort 'SUM(Profit)' -o csv
+bictl datasource query LUID --fields Region --calc 'Margin=SUM([Profit])/SUM([Sales])' --filter 'Order Date>=2026-01-01' -o csv
+bictl datasource query LUID --query '{"fields":[{"fieldCaption":"State"},{"fieldCaption":"Sales","function":"SUM"}],"filters":[{"field":{"fieldCaption":"State"},"filterType":"TOP","howMany":10,"direction":"TOP","fieldToMeasure":{"fieldCaption":"Sales","function":"SUM"}}]}' -o csv
+```
+
+- Functions: `SUM AVG MEDIAN COUNT COUNTD MIN MAX STDEV VAR`, and for dates `YEAR QUARTER MONTH WEEK DAY` (a number, so
+  January of every year counts together) or `TRUNC_YEAR` to `TRUNC_DAY` (the first day of the period).
+- If `fields` shows the aggregation `AGG`, the formula of the field already contains one. Use it without a function.
+- `last month` is the month before this one. `last 3 months` includes the current month.
+- Numbers in `=` filters are sent as numbers. For a text field with digits, use double quotes: `'Postal Code="10001"'`.
+- One filter for each field, apart from a lower and an upper limit. `--limit N` needs Tableau 2026.1.
 
 ## Lineage with the Metadata API
 
