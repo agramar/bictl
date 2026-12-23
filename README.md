@@ -44,6 +44,17 @@ repository and run `cargo install --locked --path .` in it instead.
 The programs are not signed. If you download an archive with a browser, macOS blocks the program until you run
 `xattr -d com.apple.quarantine bictl`, and Windows may ask before it starts.
 
+### Completion with the Tab key
+
+Add one of these lines to the startup file of your shell:
+
+| Shell | File | Line |
+| --- | --- | --- |
+| bash | `~/.bashrc` | `eval "$(bictl completions bash)"` |
+| zsh | `~/.zshrc`, after `compinit` | `eval "$(bictl completions zsh)"` |
+| fish | `~/.config/fish/config.fish` | `bictl completions fish \| source` |
+| PowerShell | the file in `$PROFILE` | `bictl completions powershell \| Out-String \| Invoke-Expression` |
+
 ## Sign in
 
 ```sh

@@ -872,6 +872,21 @@ fn waits_when_the_server_limits_requests() {
 }
 
 #[test]
+fn completes_commands_without_a_sign_in() {
+    let f = Fixture::new(|_| None);
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        assert!(f.ok(&["completions", shell]).contains("bictl __complete"), "{shell}");
+    }
+    f.fails(&["completions", "tcsh"], 2);
+    assert_eq!(
+        f.ok(&["__complete", "1", "workbook", "refresh-"]),
+        "refresh-thumbnails\tRender the thumbnails of a workbook again\n"
+    );
+    assert_eq!(f.ok(&["__complete", "0"]).lines().next().unwrap(), "auth\tSign in, sign out and manage personal access tokens");
+    assert!(f.requests().is_empty());
+}
+
+#[test]
 fn the_token_stays_on_the_server() {
     let other = Fixture::new(|_| Some(json(json!({ "ok": true }))));
     let target = format!("{}/moved", other.url);
