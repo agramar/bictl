@@ -16,7 +16,7 @@
 These commands take the LUID of a view, not of a workbook.
 
 ```sh
-bictl workbook list-views LUID -o table --columns id,name
+bictl workbook list-views LUID -o csv --columns id,name
 bictl view data LUID -O view.csv
 bictl view data LUID --vf Region=West --vf Year=2026 -O west.csv
 bictl view image LUID --resolution high -O view.png
@@ -32,7 +32,7 @@ cache; `--max-age 1` limits its age to one minute.
 ## Publish and download
 
 ```sh
-bictl project list --filter name:eq:Finance -o table --columns id,name,parentProjectId
+bictl project list --filter name:eq:Finance -o csv --columns id,name,parentProjectId
 bictl workbook publish Sales.twbx --project-id LUID --dry-run
 bictl workbook publish Sales.twbx --project-id LUID --name "Sales 2026" --show-tabs
 bictl workbook publish Sales.twbx --project-id LUID --overwrite --as-job --wait
@@ -52,7 +52,7 @@ bictl workbook download LUID --include-extract=false -O Sales.twbx
 ```sh
 bictl workbook refresh LUID --wait
 bictl datasource refresh LUID --incremental --wait
-bictl job list --filter status:eq:Failed --all -o table --columns id,jobType,createdAt,endedAt
+bictl job list --filter status:eq:Failed --all -o csv --columns id,jobType,createdAt,endedAt
 bictl job list --filter "jobType:eq:refresh_extracts,createdAt:gt:2026-01-31T00:00:00Z" --all
 bictl job get LUID
 bictl task list-extract-refreshes
