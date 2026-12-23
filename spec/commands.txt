@@ -37,6 +37,8 @@
 #   accept-json              method only produces JSON
 #   confirm                  ask before running (implied for DELETE)
 #   noconfirm                never ask
+#   reads                    changes nothing although it is not a GET request; allowed with --read-only
+#   acts                     does something although it is a GET request; refused with --read-only
 #   anywhere                 ignore the documented restriction to Tableau Cloud or Server
 
 group auth = Sign in, sign out and manage personal access tokens
@@ -71,7 +73,7 @@ group label = Data labels, label values and label categories
 group quality-warning = Data quality warnings, certifications and monitoring triggers
 group database = Databases
 group table = Tables and columns
-group metadata = Metadata suggestions and connection lookup
+group metadata = Metadata API queries and lineage, metadata suggestions and connection lookup
 group pulse = Tableau Pulse metrics, definitions, subscriptions and insights
 group knowledge = Tableau Knowledge Graph
 group bridge = Tableau Bridge clients, pools, domains and routing rules
@@ -271,6 +273,7 @@ upload_workbook_encrypted_keychain = workbook upload-keychain
   flag associatedUserLuidMapping/userLuidPair user-mapping
   const associatedUserLuidMapping
 validate_workbook = workbook validate
+  reads
   file tableau_workbook required
   payload none
   nobody
@@ -281,6 +284,7 @@ validate_workbook_and_upload = workbook validate-and-upload
   nobody
   accept-json
 validate_uploaded_workbook = workbook validate-uploaded
+  reads
   accept-json
 
 # ---------------------------------------------------------------- views
@@ -584,6 +588,7 @@ update_webhook = webhook update
   flag webhook/webhook-destination/webhook-destination-http@url url
 delete_webhook = webhook delete
 test_webhook = webhook test
+  acts
 get_user_notification_preferences = notification get-preferences
 update_user_notification_preferences = notification update-preferences
   xml <tsRequest><userNotificationsPreferences><userNotificationsPreference enabled="enabled-flag" channel="channel" notificationType="notification-type"/></userNotificationsPreferences></tsRequest>
@@ -642,6 +647,7 @@ UsageStatsService_GetUsageStats = content usage
   rename luid content-id
   rename type content-type
 UsageStatsService_BatchGetUsage = content batch-usage
+  reads
   flag content_items item
 get_recently_viewed = content recent
 
@@ -652,6 +658,7 @@ batch_delete_tags = tag batch-delete
   xml <tsRequest><tagBatch><tags><tag label="tag-value"/></tags><contents><content contentType="content-type" id="content-id"/></contents></tagBatch></tsRequest>
 get_label = label get
 get_labels_on_assets = label list
+  reads
 update_label = label update
 update_labels_on_assets = label set
 delete_label = label delete
@@ -729,7 +736,9 @@ remove_column = table delete-column
 add_tags_column = table add-column-tags
 delete_tags_database = table delete-column-tag
 get_metadata_suggestion = metadata suggest
+  reads
 get_xml_databasestables = metadata lookup-databases-tables
+  reads
 
 # ---------------------------------------------------------------- Pulse
 MetricQueryService_ListDefinitions = pulse list-definitions
@@ -743,6 +752,7 @@ MetricQueryService_UpdateDefinition = pulse update-definition
 MetricQueryService_DeleteDefinition = pulse delete-definition
 MetricQueryService_BatchGetDefinitions = pulse batch-get-definitions
 MetricQueryService_BatchGetDefinitionsByPost = pulse batch-get-definitions-post
+  reads
 MetricQueryService_ListDefinitionTags = pulse list-definition-tags
 MetricQueryService_ListMetrics = pulse list-metrics
 MetricQueryService_GetMetric = pulse get-metric
@@ -752,6 +762,7 @@ MetricQueryService_UpdateMetric = pulse update-metric
 MetricQueryService_DeleteMetric = pulse delete-metric
 MetricQueryService_BatchGetMetrics = pulse batch-get-metrics
 MetricQueryService_BatchGetMetricsByPost = pulse batch-get-metrics-post
+  reads
 MetricQueryService_CreateTag = pulse create-metric-tag
 MetricQueryService_DeleteTag = pulse delete-metric-tag
 MetricQueryService_GetEntitlements = pulse entitlements
@@ -775,26 +786,41 @@ PulseSubscriptionService_UpdateUserPreferences = pulse update-preferences
   flag channel_preferences_request channel-preference
 AlertService_ListAlerts = pulse list-alerts
 PulseInsightsService_GenerateInsightBundleBAN = pulse insight-ban
+  reads
 PulseInsightsService_GenerateInsightBundleBasic = pulse insight-basic
+  reads
 PulseInsightsService_GenerateInsightBundleBreakdown = pulse insight-breakdown
+  reads
 PulseInsightsService_GenerateInsightBundleDetail = pulse insight-detail
+  reads
 PulseInsightsService_GenerateInsightBundleExploration = pulse insight-exploration
+  reads
 PulseInsightsService_GenerateInsightBundleSpringboard = pulse insight-springboard
+  reads
 EmbeddingsService_GenerateInsightBrief = pulse insight-brief
+  reads
 PulseInsightsService_GetMeasurementPeriods = pulse measurement-periods
+  reads
 ImageService_GenerateMetricCardImage = pulse metric-card-image
+  reads
 
 # ---------------------------------------------------------------- knowledge graph
 list_graphs = knowledge list-graphs
 search_nodes = knowledge search-nodes
+  reads
 get_node = knowledge get-node
 get_lineage = knowledge lineage
 get_node_impact = knowledge impact
 search_edges = knowledge search-edges
+  reads
 search_sources = knowledge search-sources
+  reads
 search_suggestions = knowledge suggestions
+  reads
 search_semantic_contexts = knowledge search-contexts
+  reads
 search_node_semantic_contexts = knowledge search-node-contexts
+  reads
 create_semantic_context = knowledge create-context
   flag statements statement
 update_semantic_context = knowledge update-context

@@ -96,6 +96,9 @@ Things that work everywhere:
 - **Output** is JSON. `-o table`, `-o csv` and `-o raw` change it, `-O FILE` writes it to a file.
 - **`--dry-run`** shows the request without sending it. Tokens, passwords, client secrets, private keys and keychains are
   masked, also in `--set` and `--body`.
+- **`--read-only`** refuses every command that may change something before it is sent. Set `BICTL_READ_ONLY=1` to have it on
+  all the time. It prevents mistakes, but it is not a lock: whoever can run `bictl` can also leave it out. If a user must
+  not be able to change anything, sign in as a Tableau user without those rights.
 - **`--all`** fetches every page of a list.
 - **`--wait`** waits for the job a command starts and fails if the job fails.
 - **Commands that delete or replace something** ask first. Scripts need `--yes`.
@@ -106,14 +109,33 @@ Things that work everywhere:
 - **`--set PATH=VALUE`** and **`--param KEY=VALUE`** add parts of the request that have no option of their own.
   `--body` replaces the whole request body.
 
-`bictl api` sends any other request with the current session, for example to the Metadata API:
+`bictl api` sends any other request with the current session:
 
 ```sh
-bictl api post /api/metadata/graphql --body '{"query":"{ workbooks { name } }"}'
 bictl api get '/api/{api-version}/sites/{site-id}/jobs' --param pageSize=10
 ```
 
-Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage, 3 not signed in.
+Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage or refused by `--read-only`, 3 not signed in.
+
+### Metadata API
+
+The [Metadata API](https://help.tableau.com/current/api/metadata_api/en-us/index.html) knows which tables, data sources, flows
+and workbooks depend on each other:
+
+```sh
+bictl metadata lineage workbook Sales -o table
+bictl metadata lineage table orders -o csv
+bictl metadata schema -o table
+bictl metadata schema Workbook -o csv --columns name,type
+bictl metadata query '{ publishedDatasources { name luid hasExtracts } }' -o csv
+bictl metadata query 'query($name: String) { workbooks(filter: {name: $name}) { luid sheets { name } } }' --var name=Sales
+```
+
+- `lineage` lists what a workbook, data source, flow or table is made from and what uses it.
+- `schema` lists the queries, or the fields of a type. `query` sends any GraphQL query, also from a file with `@FILE`.
+- `query --all` fetches every page of a `...Connection` list; `bictl metadata query --help` says what the query needs.
+- Tableau Cloud requires Data Management for this API since October 2026; sites that used it before have until June 2027. On
+  Tableau Server, an administrator must turn it on.
 
 ## AI agents
 
@@ -134,8 +156,8 @@ or a token with no more rights than the task needs.
 
 - Tableau decides which methods a server, site role and API version supports. `--help` shows what the reference says.
 - Methods retired by Tableau (metrics, Ask Data lenses, dashboard extension settings) are included for older servers.
-- APIs with a reference of their own (Metadata API, VizQL Data Service, Tableau Cloud Manager) have no commands. Those on
-  the same server are reachable with `bictl api`.
+- VizQL Data Service and Tableau Cloud Manager have references of their own and no commands here. Those on the same server
+  are reachable with `bictl api`.
 
 ## Develop
 
@@ -153,6 +175,7 @@ rustup default stable-x86_64-pc-windows-gnullvm
 ```
 
 - `spec/commands.txt` maps every documented method to a command and records corrections to the reference.
+- A POST request that only reads needs the directive `reads` there, or `--read-only` refuses it.
 - `spec/help.txt` has the help texts. Write them in your own words: text from the Tableau documentation is not licensed for
   redistribution.
 

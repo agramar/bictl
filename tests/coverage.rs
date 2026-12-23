@@ -51,6 +51,18 @@ fn every_documented_method_has_a_command() {
 }
 
 #[test]
+fn only_harmless_methods_are_allowed_in_read_only_mode() {
+    let reads: Vec<Value> = catalog().into_iter().filter(|o| o["reads"] == true).collect();
+    for o in &reads {
+        let name = format!("{} {}", o["group"], o["name"]);
+        assert!(["GET", "POST"].contains(&o["method"].as_str().unwrap()) && o["confirm"] != true, "{name}");
+    }
+    // A new POST method must be checked against the reference before it is marked as reading.
+    assert_eq!(reads.iter().filter(|o| o["method"] == "POST").count(), 23);
+    assert!(!reads.iter().any(|o| o["group"] == "webhook" && o["name"] == "test"));
+}
+
+#[test]
 fn commands_are_unique() {
     let mut seen = BTreeSet::new();
     for o in catalog() {

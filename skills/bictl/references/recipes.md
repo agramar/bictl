@@ -102,15 +102,30 @@ bictl content search --terms revenue
 
 ## Lineage with the Metadata API
 
-GraphQL answers in one request what takes many REST calls, such as which workbooks use a table:
+Start with `lineage`. TYPE is `workbook`, `datasource`, `flow` or `table`:
 
 ```sh
-bictl api post /api/metadata/graphql --body '{"query":"{ databaseTables(filter: {name: \"orders\"}) { name downstreamWorkbooks { luid name projectName } } }"}'
-bictl api post /api/metadata/graphql --body @query.json
+bictl metadata lineage table orders -o csv
+bictl metadata lineage datasource LUID -o csv --columns direction,type,name,project
 ```
 
-Use a file when the quoting of the shell gets in the way, above all in PowerShell. `luid` is the ID that the other commands
-take; `id` is not. The API can be turned off on Tableau Server, and new content shows up with a delay.
+If a name is not unique, the command lists the LUIDs to choose from. Results show only what the signed-in user may see.
+
+For everything else, write a query. Fields, formulas and columns are only available here, not in the REST API:
+
+```sh
+bictl metadata schema CalculatedField -o csv --columns name,type
+bictl metadata query 'query($name: String) { publishedDatasources(filter: {name: $name}) { name fields { name ... on CalculatedField { formula } } } }' --var name=Sales
+bictl metadata query '{ databaseTables(filter: {nameWithin: ["orders", "customers"]}) { name downstreamWorkbooks { luid name projectName } } }'
+bictl metadata query 'query($after: String) { workbooksConnection(first: 500, after: $after) { nodes { luid name projectName } pageInfo { hasNextPage endCursor } } }' --all -o csv
+bictl metadata query @query.graphql -o csv
+```
+
+- Use a file when the quoting of the shell gets in the way, above all in PowerShell.
+- The filters of a type are the fields of `TYPE_Filter`: `bictl metadata schema Workbook_Filter`.
+- `luid` is the ID that the other commands take; `id` is not.
+- CSV shows one list. Lists inside a row stay JSON, so ask for what you want to count or join as its own list.
+- New content shows up with a delay. The API needs Data Management on Tableau Cloud and can be turned off on Tableau Server.
 
 ## Schedules, subscriptions and tags
 

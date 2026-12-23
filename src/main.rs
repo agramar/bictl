@@ -5,6 +5,7 @@ mod cli;
 mod error;
 mod exec;
 mod http;
+mod metadata;
 mod output;
 mod redact;
 mod session;
@@ -41,6 +42,9 @@ fn run(catalog: &Catalog, matches: &clap::ArgMatches) -> Result<()> {
         ("auth", "status") => return auth::status(ctx),
         ("auth", "logout") => return auth::logout(ctx, m),
         ("file-upload", "upload") => return exec::upload_command(ctx, m),
+        ("metadata", "query") => return metadata::query(ctx, m),
+        ("metadata", "schema") => return metadata::schema(ctx, m),
+        ("metadata", "lineage") => return metadata::lineage(ctx, m),
         _ => {}
     }
     let op = catalog.find(group, name).ok_or_else(|| Error::Usage(format!("unknown command {group} {name}")))?;

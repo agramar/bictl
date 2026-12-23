@@ -67,6 +67,8 @@ const DIRECTIVES: &[&str] = &[
     "accept-json",
     "confirm",
     "noconfirm",
+    "reads",
+    "acts",
     "optional",
     "as-json",
     "anywhere",

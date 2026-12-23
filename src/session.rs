@@ -35,6 +35,7 @@ pub struct Globals {
     pub out_file: Option<String>,
     pub columns: Vec<String>,
     pub dry_run: bool,
+    pub read_only: bool,
     pub yes: bool,
 }
 
@@ -90,6 +91,7 @@ impl Globals {
             out_file: text("g:out-file"),
             columns: m.get_many::<String>("g:columns").map(|v| v.cloned().collect()).unwrap_or_default(),
             dry_run: m.get_flag("g:dry-run"),
+            read_only: m.get_flag("g:read-only"),
             yes: m.get_flag("g:yes"),
         }
     }
@@ -376,7 +378,10 @@ pub fn api_error(status: u16, body: &str) -> Error {
     let pick = |names: &[&str]| names.iter().map(|n| text(e, &format!("/{n}"))).find(|s| !s.is_empty()).unwrap_or_default();
     let code = pick(&["code", "errorCode", "error_code"]);
     let mut summary = pick(&["summary", "message", "errorMessage", "title"]);
-    let mut detail = pick(&["detail", "details", "description"]);
+    let mut detail = pick(&["detail", "details", "description", "error_description"]);
+    if summary.is_empty() {
+        summary = v["error"].as_str().unwrap_or_default().into();
+    }
     if summary.is_empty() && detail.is_empty() {
         let page = body.trim_start().to_ascii_lowercase();
         if page.starts_with("<!doctype") || page.starts_with("<html") {
@@ -484,6 +489,8 @@ mod tests {
             "the server sent an HTML page instead of an API response (HTTP 502)"
         );
         assert_eq!(show(500, ""), "the server rejected the request (HTTP 500)");
+        let metadata_api = r#"{"timestamp":"t","status":401,"error":"Unauthorized","path":"/graphql"}"#;
+        assert_eq!(show(401, metadata_api), "Unauthorized: sign in again with `bictl auth login` (HTTP 401)");
         assert!(show(401, "").contains("auth login"));
     }
 

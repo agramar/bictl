@@ -1,7 +1,13 @@
 //! Builds the command line from the catalog.
 
-use crate::catalog::{Catalog, Field, FilePart, Operation};
-use clap::{builder::PossibleValuesParser, value_parser, Arg, ArgAction, Command};
+use crate::{
+    catalog::{Catalog, Field, FilePart, Operation},
+    metadata,
+};
+use clap::{
+    builder::{FalseyValueParser, PossibleValuesParser},
+    value_parser, Arg, ArgAction, Command,
+};
 
 const AFTER_HELP: &str = "\
 Sign in once with `bictl auth login`, or set TABLEAU_SERVER, TABLEAU_SITE, TABLEAU_PAT_NAME and
@@ -89,6 +95,10 @@ fn globals() -> Vec<Arg> {
             .default_value("300")
             .value_parser(value_parser!(u64).range(1..)),
         flag("g:dry-run", "Show the request without sending it"),
+        // Any value but a clear "no" turns it on, so that a typo does not turn it off.
+        flag("g:read-only", "Refuse commands that change something")
+            .env("BICTL_READ_ONLY")
+            .value_parser(FalseyValueParser::new()),
         flag("g:yes", "Do not ask for confirmation").short('y'),
         flag("g:verbose", "Log requests to standard error").short('v'),
         flag("g:insecure", "Accept invalid TLS certificates"),
@@ -112,8 +122,53 @@ fn extra(group: &str, g: Command) -> Command {
                 .arg(Arg::new("file").value_name("FILE").required(true).help("File to upload"))
                 .arg(chunk_arg()),
         ),
+        "metadata" => g.subcommands(metadata_api()),
         _ => g,
     }
+}
+
+fn metadata_api() -> Vec<Command> {
+    const NEEDS: &str =
+        "The Metadata API needs Data Management on Tableau Cloud. On Tableau Server, an administrator must turn it on.";
+    vec![
+        Command::new("query")
+            .about("Ask the Metadata API a GraphQL question")
+            .long_about(format!(
+                "Ask the Metadata API a GraphQL question.\n\n`bictl metadata schema` shows what can be asked. If the server reports \
+                 errors together with results, the results are printed and the exit code is 1.\n\n{NEEDS}"
+            ))
+            .arg(Arg::new("query").value_name("QUERY|@FILE|-").required(true).help("The query, for example '{ workbooks { name luid } }'"))
+            .arg(
+                Arg::new("var")
+                    .long("var")
+                    .value_name("NAME=VALUE")
+                    .action(ArgAction::Append)
+                    .help("Value of a text variable; repeatable"),
+            )
+            .arg(Arg::new("variables").long("variables").value_name("JSON|@FILE").help("Variables as a JSON object, for other types"))
+            .arg(Arg::new("all").long("all").action(ArgAction::SetTrue).help(
+                "Fetch every page; the query declares $after: String and asks for pageInfo { hasNextPage endCursor }",
+            )),
+        Command::new("schema")
+            .about("Show what the Metadata API knows: the queries, or the fields of a type")
+            .long_about(format!(
+                "Show what the Metadata API knows: the queries, or the fields of a type.\n\nEvery list also exists with the ending \
+                 Connection, such as workbooksConnection, to fetch it in pages. Those are left out here. The filters of a type are \
+                 in TYPE_Filter, such as Workbook_Filter.\n\n{NEEDS}"
+            ))
+            .arg(Arg::new("type").value_name("TYPE").help("A type such as Workbook; without it, every query is listed")),
+        Command::new("lineage")
+            .about("Show what an item is made from and what uses it")
+            .long_about(format!("Show what an item is made from (upstream) and what uses it (downstream).\n\n{NEEDS}"))
+            .arg(
+                Arg::new("type")
+                    .value_name("TYPE")
+                    .required(true)
+                    .value_parser(PossibleValuesParser::new(metadata::ITEMS.iter().map(|i| i.0)))
+                    .help("Type of the item"),
+            )
+            .arg(Arg::new("item").value_name("NAME|LUID").required(true).help("Exact name or LUID of the item")),
+    ]
 }
 
 pub fn operation(op: &Operation) -> Command {

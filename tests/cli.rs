@@ -75,7 +75,7 @@ impl Fixture {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new(env!("CARGO_BIN_EXE_bictl"));
-        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("TABLEAU_")) {
+        for (k, _) in std::env::vars().filter(|(k, _)| k.starts_with("TABLEAU_") || k.starts_with("BICTL_")) {
             c.env_remove(k);
         }
         c.args(args)
@@ -458,7 +458,7 @@ fn documented_examples_are_valid() {
         std::fs::write(f.dir.join(name), b"x").unwrap();
     }
     std::fs::write(f.dir.join("spec.json"), "{}").unwrap();
-    std::fs::write(f.dir.join("query.json"), "{}").unwrap();
+    std::fs::write(f.dir.join("query.graphql"), "{ workbooks { name } }").unwrap();
     let docs = [
         include_str!("../README.md"),
         include_str!("../skills/bictl/SKILL.md"),
@@ -490,6 +490,158 @@ fn sends_raw_requests() {
     f.fails(&["api", "get", "https://elsewhere.example/api"], 2);
     let out = f.ok(&["api", "get", "/api/{api-version}/sites/{site-id}/jobs", "--param", "filter=a b", "--dry-run"]);
     assert!(out.starts_with(&format!("GET {}/api/3.27/sites/site-1/jobs?filter=a%20b\n", f.url)), "{out}");
+}
+
+#[test]
+fn read_only_mode_refuses_changes() {
+    let f = Fixture::new(|r| match r.path.as_str() {
+        "/api/metadata/graphql" => Some(json(json!({ "data": { "workbooks": [] } }))),
+        p if p.ends_with("/labels") => Some(xml("<labelList/>")),
+        p if p.ends_with("/projects") => Some(xml("<projects/>")),
+        _ => (r.method == "DELETE").then(|| Reply(204, vec![], vec![])),
+    });
+    f.login();
+    std::fs::write(f.dir.join("a.twb"), b"x").unwrap();
+    for args in [
+        &["workbook", "delete", "w1", "--yes"][..],
+        &["workbook", "refresh", "w1"],
+        &["workbook", "publish", "a.twb"],
+        &["user", "update", "u1", "--email", "a@b.c"],
+        &["file-upload", "upload", "a.twb"],
+        // A GET request, but it calls the address of the webhook.
+        &["webhook", "test", "h1"],
+        &["api", "get", "/api/3.27/sites/site-1/webhooks/h1/test"],
+        &["api", "delete", "/api/3.27/sites/site-1/workbooks/w1"],
+        &["api", "post", "/api/3.27/sites/site-1/projects", "--body", "<tsRequest/>"],
+        &["api", "post", "/api/metadata/graphql/../../3.27/auth/signout"],
+    ] {
+        let err = f.fails(&[args, &["--read-only"]].concat(), 2);
+        assert!(err.contains("read-only mode is on"), "{args:?}: {err}");
+    }
+    assert!(f.requests().is_empty());
+
+    f.ok(&["project", "list", "--read-only"]);
+    f.ok(&["label", "list", "--content", "contentType=table,id=t", "--read-only"]);
+    f.ok(&["metadata", "query", "{ workbooks { name } }", "--read-only"]);
+    f.ok(&["api", "post", "/api/metadata/graphql", "--body", "{}", "--read-only"]);
+    assert_eq!(f.requests().len(), 4);
+    assert!(f.ok(&["workbook", "delete", "w1", "--read-only", "--dry-run"]).starts_with("DELETE "));
+
+    for (value, refused) in [("1", true), ("true", true), ("ture", true), ("0", false), ("false", false), ("", false)] {
+        let out = f.command(&["workbook", "delete", "w1", "--yes"]).env("BICTL_READ_ONLY", value).output().unwrap();
+        assert_eq!(out.status.code(), Some(if refused { 2 } else { 0 }), "BICTL_READ_ONLY={value}");
+    }
+}
+
+fn sent(r: &Received) -> Value {
+    serde_json::from_str(&r.text()).unwrap()
+}
+
+#[test]
+fn queries_the_metadata_api() {
+    let f = Fixture::new(|r| {
+        let body = (r.path == "/api/metadata/graphql").then(|| sent(r))?;
+        let (query, after) =
+            (body["query"].as_str().unwrap().to_string(), body["variables"]["after"].as_str().unwrap_or("").to_string());
+        let warning = json!({ "message": "Showing partial results.", "extensions": { "severity": "WARNING", "code": "NODE_LIMIT_EXCEEDED" } });
+        Some(json(if query.contains("broken") {
+            json!({ "data": null, "errors": [{ "message": "Field 'broken' is undefined" }] })
+        } else if query.contains("partial") {
+            json!({ "data": { "flows": [{ "name": "f" }] }, "errors": [{ "message": "Slow down", "extensions": { "severity": "ERROR", "code": "RATE_EXCEEDED" } }] })
+        } else if query.contains("Connection") {
+            let (name, more) = if after.is_empty() { ("a", true) } else { ("b", false) };
+            json!({ "data": { "workbooksConnection": { "nodes": [{ "name": name }], "pageInfo": { "hasNextPage": more, "endCursor": "c1" } } } })
+        } else {
+            json!({ "data": { "workbooks": [{ "name": "매출", "owner": { "name": "Ana" } }] }, "errors": [warning] })
+        }))
+    });
+    f.login();
+
+    let out = f.run(&[
+        "metadata",
+        "query",
+        "query($n: String) { workbooks(filter: {name: $n}) { name } }",
+        "--var",
+        "n=매출",
+        "-o",
+        "csv",
+    ]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "name,owner.name\n매출,Ana\n");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("warning: Showing partial results (NODE_LIMIT_EXCEEDED)"));
+    assert_eq!(sent(&f.requests()[0])["variables"], json!({ "n": "매출" }));
+    assert_eq!(f.requests()[0].header("content-type"), "application/json");
+
+    assert!(f.fails(&["metadata", "query", "{ broken }"], 1).contains("Field 'broken' is undefined"));
+    // Results that come with an error are shown, but do not count as success.
+    let out = f.run(&["metadata", "query", "{ partial }", "-o", "csv"]);
+    assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()), (Some(1), "name\nf\n"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Slow down (RATE_EXCEEDED)"));
+
+    let paged =
+        "query($after: String) { workbooksConnection(after: $after) { nodes { name } pageInfo { hasNextPage endCursor } } }";
+    assert_eq!(f.ok(&["metadata", "query", paged, "--all", "-o", "csv"]), "name\na\nb\n");
+    assert_eq!(sent(f.requests().last().unwrap())["variables"], json!({ "after": "c1" }));
+    let out = f.run(&["metadata", "query", paged, "-o", "csv"]);
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "name\na\n");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--all fetches every page"));
+    assert!(f.fails(&["metadata", "query", "{ workbooks { name } }", "--all"], 2).contains("$after"));
+    assert!(f.fails(&["metadata", "query", "{x}", "--var", "n"], 2).contains("NAME=VALUE"));
+    let shown = f.ok(&["metadata", "query", "{x}", "--variables", r#"{"first":5}"#, "--dry-run"]);
+    assert!(shown.starts_with("POST ") && shown.contains(r#""variables":{"first":5}"#) && !shown.contains(TOKEN), "{shown}");
+}
+
+#[test]
+fn shows_the_schema_of_the_metadata_api() {
+    let f = Fixture::new(|r| {
+        let body = (r.path == "/api/metadata/graphql").then(|| sent(r))?;
+        let list =
+            |of: &str| json!({ "kind": "NON_NULL", "ofType": { "kind": "LIST", "ofType": { "kind": "OBJECT", "name": of } } });
+        Some(json(match body["variables"]["name"].as_str() {
+            None => json!({ "data": { "__schema": { "queryType": { "name": "Query", "kind": "OBJECT", "fields": [
+                { "name": "workbooks", "description": "Fetch\n  workbooks", "type": list("Workbook") },
+                { "name": "workbooksConnection", "description": "", "type": { "kind": "OBJECT", "name": "WorkbooksConnection" } }
+            ] } } } }),
+            Some("Workbook_Filter") => {
+                json!({ "data": { "__type": { "name": "Workbook_Filter", "kind": "INPUT_OBJECT", "fields": null,
+                "inputFields": [{ "name": "luid", "description": null, "type": { "kind": "SCALAR", "name": "String" } }] } } })
+            }
+            Some(_) => json!({ "data": { "__type": null } }),
+        }))
+    });
+    f.login();
+    assert_eq!(f.ok(&["metadata", "schema", "-o", "csv"]), "name,type,description\nworkbooks,[Workbook]!,Fetch workbooks\n");
+    let v: Value = serde_json::from_str(&f.ok(&["metadata", "schema", "Workbook_Filter"])).unwrap();
+    assert_eq!(v["fields"], json!([{ "name": "luid", "type": "String" }]));
+    assert!(f.fails(&["metadata", "schema", "workbook"], 2).contains("case-sensitive"));
+}
+
+#[test]
+fn shows_lineage() {
+    const LUID: &str = "57a8c84f-0671-4df5-964b-774fc68968b1";
+    let f = Fixture::new(|r| {
+        let body = (r.path == "/api/metadata/graphql").then(|| sent(r))?;
+        let orders = json!({ "name": "orders", "luid": "t1", "database": { "name": "dw" } });
+        Some(json(json!({ "data": { "items": match body["variables"]["item"].as_str().unwrap() {
+            "Sales" => json!([{ "name": "Sales", "luid": "w1", "projectName": "A" }, { "name": "Sales", "luid": "w2", "projectName": "B" }]),
+            "none" => json!([]),
+            _ => json!([{ "name": "Sales", "luid": "w1", "projectName": "A", "upstreamDatasources": [{ "name": "DS", "luid": "d1", "projectName": "P" }, null],
+                "upstreamFlows": null, "upstreamTables": [orders], "upstreamDatabases": [] }]),
+        } } })))
+    });
+    f.login();
+    let csv = f.ok(&["metadata", "lineage", "workbook", LUID, "-o", "csv"]);
+    assert_eq!(csv, "direction,type,name,luid,project,database\nupstream,datasource,DS,d1,P,\nupstream,table,orders,t1,,dw\n");
+    let query = sent(&f.requests()[0])["query"].as_str().unwrap().to_string();
+    assert!(
+        query.contains("workbooks(filter: { luid: $item })") && query.contains("upstreamTables { name luid database { name } }"),
+        "{query}"
+    );
+    let v: Value = serde_json::from_str(&f.ok(&["metadata", "lineage", "workbook", LUID])).unwrap();
+    assert_eq!((&v["name"], &v["lineage"][1]["database"]), (&json!("Sales"), &json!("dw")));
+    let err = f.fails(&["metadata", "lineage", "workbook", "Sales"], 2);
+    assert!(err.contains("2 workbooks have the name Sales") && err.contains("w2  project B"), "{err}");
+    assert!(f.fails(&["metadata", "lineage", "table", "none"], 1).contains("no table with the name none"));
+    f.fails(&["metadata", "lineage", "view", "x"], 2);
 }
 
 #[test]

@@ -33,7 +33,7 @@
     "quality-warning": "Data quality warnings, certifications and monitoring triggers",
     "database": "Databases",
     "table": "Tables and columns",
-    "metadata": "Metadata suggestions and connection lookup",
+    "metadata": "Metadata API queries and lineage, metadata suggestions and connection lookup",
     "pulse": "Tableau Pulse metrics, definitions, subscriptions and insights",
     "knowledge": "Tableau Knowledge Graph",
     "bridge": "Tableau Bridge clients, pools, domains and routing rules",
@@ -171,7 +171,8 @@
           "default": "me",
           "desc": "LUID of the user"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "revoke_personal_access_token",
@@ -223,7 +224,8 @@
         "tableau:server:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/serverinfo"
+      "path": "/api/{api-version}/serverinfo",
+      "reads": true
     },
     {
       "id": "get-current-server-session",
@@ -234,7 +236,8 @@
       "doc": "https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref_server.htm#get-current-server-session",
       "version": "Requires API 3.1",
       "method": "GET",
-      "path": "/api/{api-version}/sessions/current"
+      "path": "/api/{api-version}/sessions/current",
+      "reads": true
     },
     {
       "id": "delete_server_session",
@@ -283,7 +286,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_site",
@@ -318,7 +322,8 @@
           "kind": "bool",
           "desc": "Also return the number of users and the storage in use"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_site",
@@ -1109,7 +1114,8 @@
         "tableau:data_acceleration_reports:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/dataAccelerationReport"
+      "path": "/api/{api-version}/sites/{site-id}/dataAccelerationReport",
+      "reads": true
     },
     {
       "id": "list_authentication_configurations_site",
@@ -1121,7 +1127,8 @@
       "only": "Tableau Cloud",
       "version": "Requires API 3.24 (Tableau Cloud November 2024)",
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/site-auth-configurations"
+      "path": "/api/{api-version}/sites/{site-id}/site-auth-configurations",
+      "reads": true
     },
     {
       "id": "get_users_on_site",
@@ -1167,7 +1174,8 @@
           "kind": "string",
           "desc": "Fields to return: _default_, _all_ or a comma-separated list of names"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_user_on_site",
@@ -1188,7 +1196,8 @@
           "default": "me",
           "desc": "LUID of the user"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_user_to_site",
@@ -1511,7 +1520,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_user_to_idpool",
@@ -1719,7 +1729,8 @@
         "tableau:projects:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/personalSpace"
+      "path": "/api/{api-version}/sites/{site-id}/personalSpace",
+      "reads": true
     },
     {
       "id": "query_groups",
@@ -1759,7 +1770,8 @@
           "kind": "string",
           "desc": "Sort order as FIELD:asc or FIELD:desc"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_group",
@@ -2022,7 +2034,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_user_to_group",
@@ -2150,7 +2163,8 @@
           "kind": "string",
           "desc": "Sort order as FIELD:asc or FIELD:desc"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_group_set",
@@ -2169,7 +2183,8 @@
         {
           "name": "group-set-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_group_set",
@@ -2329,7 +2344,8 @@
           "kind": "string",
           "desc": "Sort order as FIELD:asc or FIELD:desc"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_project",
@@ -2506,7 +2522,8 @@
           "name": "project-id",
           "desc": "LUID of the project"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_project_permissions",
@@ -2604,7 +2621,8 @@
             "tables"
           ]
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_default_permissions",
@@ -2826,7 +2844,8 @@
           "kind": "string",
           "desc": "Fields to return: _default_, _all_ or a comma-separated list of names"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_workbooks_for_user",
@@ -2866,7 +2885,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_workbook",
@@ -2894,7 +2914,8 @@
           "kind": "string",
           "desc": "Set to contentUrl to name the workbook by its content URL"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "publish_workbook",
@@ -3262,7 +3283,8 @@
           "desc": "Include the extract in the download [default: true]"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "download_workbook_pdf",
@@ -3319,7 +3341,8 @@
           "desc": "Width of the rendered view in pixels"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "download_workbook_powerpoint",
@@ -3347,7 +3370,8 @@
           "desc": "Minutes a cached copy may be reused, at least 1"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_workbook_preview_image",
@@ -3367,7 +3391,8 @@
           "name": "workbook-id"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_views_for_workbook",
@@ -3394,7 +3419,8 @@
           "kind": "bool",
           "desc": "Also return how often each view was opened [default: false]"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_workbook_connections",
@@ -3413,7 +3439,8 @@
         {
           "name": "workbook-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_workbook_connection",
@@ -3622,7 +3649,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_workbook_revision",
@@ -3645,7 +3673,8 @@
           "name": "revision-number",
           "desc": "Number of the revision, as shown by list-revisions"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "download_workbook_revision",
@@ -3677,7 +3706,8 @@
           "desc": "Include the extract in the download [default: true]"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "update_workbook_revision_notes",
@@ -3754,7 +3784,8 @@
         {
           "name": "workbook-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_workbook_permissions",
@@ -3987,7 +4018,8 @@
           "kind": "string",
           "desc": "Tableau version to save for, for example 2024.2"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_workbook_thumbnail_images",
@@ -4122,7 +4154,8 @@
         "part": "tableau_workbook",
         "mode": "required",
         "payload": "none"
-      }
+      },
+      "reads": true
     },
     {
       "id": "validate_workbook_and_upload",
@@ -4165,7 +4198,8 @@
           "desc": "Upload session of a file sent earlier, from \"file-upload upload\""
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "query_views_for_site",
@@ -4217,7 +4251,8 @@
           "kind": "string",
           "desc": "Fields to return: _default_, _all_ or a comma-separated list of names"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_view",
@@ -4244,7 +4279,8 @@
           "kind": "bool",
           "desc": "Also return how often each view was opened [default: false]"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_view_by_path",
@@ -4267,7 +4303,8 @@
           "mode": "pos",
           "desc": "URL name of the view"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "delete_view",
@@ -4314,7 +4351,8 @@
           "kind": "pair"
         }
       ],
-      "output": "text"
+      "output": "text",
+      "reads": true
     },
     {
       "id": "query_view_image",
@@ -4371,7 +4409,8 @@
           "desc": "Image format, png or svg [default: png]; svg needs API 3.29"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_view_pdf",
@@ -4428,7 +4467,8 @@
           "kind": "pair"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "download_view_excel",
@@ -4461,7 +4501,8 @@
           "kind": "pair"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_view_with_preview",
@@ -4484,7 +4525,8 @@
           "name": "view-id"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_view_permissions",
@@ -4503,7 +4545,8 @@
         {
           "name": "view-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_view_permissions",
@@ -4645,7 +4688,8 @@
       "path": "/api/{api-version}/sites/{site-id}/recommendations/",
       "query_const": {
         "type": "view"
-      }
+      },
+      "reads": true
     },
     {
       "id": "hide_view_recommendation",
@@ -4745,7 +4789,8 @@
           "kind": "string",
           "desc": "Filter expression, for example ownerId:eq:LUID or workbookId:eq:LUID"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_custom_view",
@@ -4764,7 +4809,8 @@
         {
           "name": "custom-view-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_custom_view",
@@ -4847,7 +4893,8 @@
           "kind": "pair"
         }
       ],
-      "output": "text"
+      "output": "text",
+      "reads": true
     },
     {
       "id": "get_custom_view_image",
@@ -4892,7 +4939,8 @@
           "desc": "Image format, png or svg [default: png]; svg needs API 3.29"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "get_custom_view_pdf",
@@ -4950,7 +4998,8 @@
           "kind": "pair"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "list_users_with_custom_view_as_default",
@@ -4983,7 +5032,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "set_custom_view_as_default_for_users",
@@ -5059,7 +5109,8 @@
           "kind": "string",
           "desc": "Fields to return: _default_, _all_ or a comma-separated list of names"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_data_source",
@@ -5078,7 +5129,8 @@
         {
           "name": "datasource-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "publish_data_source",
@@ -5322,7 +5374,8 @@
           "desc": "Include the extract in the download [default: true]"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_data_source_connections",
@@ -5341,7 +5394,8 @@
         {
           "name": "datasource-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_data_source_connection",
@@ -5634,7 +5688,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_data_source_revision",
@@ -5657,7 +5712,8 @@
           "name": "revision-number",
           "desc": "Number of the revision, as shown by list-revisions"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "download_data_source_revision",
@@ -5681,7 +5737,8 @@
           "desc": "Number of the revision, as shown by list-revisions"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "update_data_source_revision_notes",
@@ -5758,7 +5815,8 @@
         {
           "name": "datasource-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_data_source_permissions",
@@ -6070,7 +6128,8 @@
           "name": "work-copy-id",
           "desc": "LUID of the work copy"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "read_data_source_elements",
@@ -6090,7 +6149,8 @@
           "name": "datasource-id",
           "desc": "LUID of the published data source"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_work_copy_elements",
@@ -6313,7 +6373,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_flows_for_user",
@@ -6353,7 +6414,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_flow",
@@ -6373,7 +6435,8 @@
           "name": "flow-id",
           "desc": "LUID of the flow"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "publish_flow",
@@ -6581,7 +6644,8 @@
           "desc": "LUID of the flow"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "query_flow_connections",
@@ -6601,7 +6665,8 @@
           "name": "flow-id",
           "desc": "LUID of the flow"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_flow_connection",
@@ -6748,7 +6813,8 @@
           "name": "flow-id",
           "desc": "LUID of the flow"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_flow_permissions",
@@ -6923,7 +6989,8 @@
           "kind": "string",
           "desc": "Filter by userId, flowId, progress, startedAt or completedAt, for example flowId:eq:LUID"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_flow_run",
@@ -6942,7 +7009,8 @@
         {
           "name": "flow-run-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "cancel_flow_run",
@@ -6975,7 +7043,8 @@
         "tableau:flow_tasks:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/tasks/runFlow"
+      "path": "/api/{api-version}/sites/{site-id}/tasks/runFlow",
+      "reads": true
     },
     {
       "id": "get_flow_run_task",
@@ -6994,7 +7063,8 @@
         {
           "name": "task-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "run_flow_task",
@@ -7294,7 +7364,8 @@
           "kind": "string",
           "desc": "Sort order as FIELD:asc or FIELD:desc"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "download_virtual_connection_as_json",
@@ -7313,7 +7384,8 @@
         {
           "name": "virtual-connection-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "publish_virtual_connection",
@@ -7474,7 +7546,8 @@
           "name": "virtual-connection-id"
         }
       ],
-      "output": "file"
+      "output": "file",
+      "reads": true
     },
     {
       "id": "get_virtual_connection_revisions",
@@ -7507,7 +7580,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "download_virtual_connection_revision_as_json",
@@ -7530,7 +7604,8 @@
           "name": "revision-number",
           "desc": "Number of the revision, as shown by list-revisions"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "list_virtual_connection_database_connections",
@@ -7563,7 +7638,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_virtual_connection_database_connections",
@@ -7684,7 +7760,8 @@
         {
           "name": "virtual-connection-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_virtual_connection_permissions",
@@ -7932,7 +8009,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_workbook_to_favorites",
@@ -8388,7 +8466,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_subscription",
@@ -8407,7 +8486,8 @@
         {
           "name": "subscription-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_subscription",
@@ -8814,7 +8894,8 @@
           "kind": "string",
           "desc": "Filter as FIELD:OPERATOR:VALUE, for example name:eq:Sales; separate several with commas"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_data-driven_alert_details",
@@ -8835,7 +8916,8 @@
           "name": "data-alert-id",
           "desc": "LUID of the alert"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_data_driven_alert",
@@ -9094,7 +9176,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get-schedule",
@@ -9113,7 +9196,8 @@
         {
           "name": "schedule-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_schedule",
@@ -9474,7 +9558,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_workbook_to_schedule",
@@ -9575,7 +9660,8 @@
         "tableau:tasks:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/tasks/extractRefreshes"
+      "path": "/api/{api-version}/sites/{site-id}/tasks/extractRefreshes",
+      "reads": true
     },
     {
       "id": "get_extract_refresh_task",
@@ -9595,7 +9681,8 @@
           "name": "task-id",
           "desc": "LUID of the task"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_cloud_extract_refresh_task",
@@ -9946,7 +10033,8 @@
         "tableau:linked_tasks:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/tasks/linked"
+      "path": "/api/{api-version}/sites/{site-id}/tasks/linked",
+      "reads": true
     },
     {
       "id": "get_flow_run_task1",
@@ -9965,7 +10053,8 @@
         {
           "name": "linked-task-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "run_linked_task_now",
@@ -9998,7 +10087,8 @@
         "tableau:data_acceleration_tasks:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/tasks/dataAcceleration"
+      "path": "/api/{api-version}/sites/{site-id}/tasks/dataAcceleration",
+      "reads": true
     },
     {
       "id": "delete_data_acceleration_task",
@@ -10053,7 +10143,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_job",
@@ -10073,7 +10164,8 @@
           "name": "job-id"
         }
       ],
-      "job": true
+      "job": true,
+      "reads": true
     },
     {
       "id": "cancel_job",
@@ -10105,7 +10197,8 @@
         "tableau:webhooks:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/webhooks"
+      "path": "/api/{api-version}/sites/{site-id}/webhooks",
+      "reads": true
     },
     {
       "id": "get_webhook",
@@ -10123,7 +10216,8 @@
         {
           "name": "webhook-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_webhook",
@@ -10291,7 +10385,8 @@
           "kind": "string",
           "desc": "Filter as FIELD:OPERATOR:VALUE, for example name:eq:Sales; separate several with commas"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_user_notification_preferences",
@@ -10387,7 +10482,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_recycle_bin_content_item",
@@ -10417,7 +10513,8 @@
           "name": "content-id",
           "desc": "LUID of the deleted item"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "restore_recycle_bin_content_item",
@@ -10552,7 +10649,8 @@
           "desc": "Field to sort by"
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "getCollection",
@@ -10573,7 +10671,8 @@
           "desc": "LUID of the collection"
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "createCollection",
@@ -10754,7 +10853,8 @@
           "desc": "Field to sort by"
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "addCollectionItems",
@@ -10934,7 +11034,8 @@
           "name": "collection-id",
           "desc": "LUID of the collection"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_collection_permissions",
@@ -11051,7 +11152,8 @@
           "desc": "Words to search for"
         }
       ],
-      "accept": "application/vnd.tableau.search-results.v2+json"
+      "accept": "application/vnd.tableau.search-results.v2+json",
+      "reads": true
     },
     {
       "id": "ContentExploration_getSuggestions",
@@ -11092,7 +11194,8 @@
           "desc": "Beginning of the search"
         }
       ],
-      "accept": "application/vnd.tableau.search-results.v2+json"
+      "accept": "application/vnd.tableau.search-results.v2+json",
+      "reads": true
     },
     {
       "id": "UsageStatsService_GetUsageStats",
@@ -11117,7 +11220,8 @@
           "name": "content-id"
         }
       ],
-      "accept": "application/vnd.tableau.usagestats.v1.UsageStats+json"
+      "accept": "application/vnd.tableau.usagestats.v1.UsageStats+json",
+      "reads": true
     },
     {
       "id": "UsageStatsService_BatchGetUsage",
@@ -11158,7 +11262,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.usagestats.v1.ContentItemUsageStatsList+json"
+      "accept": "application/vnd.tableau.usagestats.v1.ContentItemUsageStatsList+json",
+      "reads": true
     },
     {
       "id": "get_recently_viewed",
@@ -11172,7 +11277,8 @@
         "tableau:content:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/content/recent"
+      "path": "/api/{api-version}/sites/{site-id}/content/recent",
+      "reads": true
     },
     {
       "id": "batch_add_tags",
@@ -11280,7 +11386,8 @@
         {
           "name": "label-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_labels_on_assets",
@@ -11326,7 +11433,8 @@
             ]
           }
         ]
-      }
+      },
+      "reads": true
     },
     {
       "id": "update_label",
@@ -11531,7 +11639,8 @@
           "kind": "bool",
           "desc": "Only the values that Tableau uses for monitoring, or only the others"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_labelvalue",
@@ -11551,7 +11660,8 @@
           "name": "label-value-name",
           "desc": "Name of the label value"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_or_update_labelvalue",
@@ -11666,7 +11776,8 @@
         "tableau:label_categories:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/labelCategories"
+      "path": "/api/{api-version}/sites/{site-id}/labelCategories",
+      "reads": true
     },
     {
       "id": "create_label_category",
@@ -11779,7 +11890,8 @@
           "name": "content-id",
           "desc": "LUID of the asset"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_dqw",
@@ -11798,7 +11910,8 @@
         {
           "name": "warning-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_dqw",
@@ -12069,7 +12182,8 @@
           "name": "content-id",
           "desc": "LUID of the asset"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_dqw_certification",
@@ -12089,7 +12203,8 @@
           "name": "certification-id",
           "desc": "LUID of the certification"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_dqw_certification",
@@ -12235,7 +12350,8 @@
           "name": "content-id",
           "desc": "LUID of the asset"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_dqw_triggers1",
@@ -12254,7 +12370,8 @@
         {
           "name": "trigger-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_dqw_trigger",
@@ -12438,7 +12555,8 @@
           "kind": "string",
           "desc": "Page to return, starting at 1"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_database",
@@ -12457,7 +12575,8 @@
         {
           "name": "database-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_database",
@@ -12607,7 +12726,8 @@
         {
           "name": "database-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_database_perms",
@@ -12678,7 +12798,8 @@
         {
           "name": "database-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_database_perms_default",
@@ -12801,7 +12922,8 @@
         "tableau:tables:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/tables"
+      "path": "/api/{api-version}/sites/{site-id}/tables",
+      "reads": true
     },
     {
       "id": "query_table",
@@ -12820,7 +12942,8 @@
         {
           "name": "table-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_table",
@@ -12954,7 +13077,8 @@
         {
           "name": "table-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_table_perms",
@@ -13082,7 +13206,8 @@
         {
           "name": "table-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "query_column",
@@ -13104,7 +13229,8 @@
         {
           "name": "column-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "update_column",
@@ -13258,7 +13384,8 @@
             ]
           }
         ]
-      }
+      },
+      "reads": true
     },
     {
       "id": "get_xml_databasestables",
@@ -13298,7 +13425,8 @@
             "desc": "The <connection> element of the file, Base64-encoded (@FILE reads a file)"
           }
         ]
-      }
+      },
+      "reads": true
     },
     {
       "id": "MetricQueryService_ListDefinitions",
@@ -13382,7 +13510,8 @@
           ]
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.ListDefinitionsResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.ListDefinitionsResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_GetDefinition",
@@ -13424,7 +13553,8 @@
           ]
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.GetDefinitionResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.GetDefinitionResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_CreateDefinition",
@@ -13738,7 +13868,8 @@
           ]
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetDefinitionsResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetDefinitionsResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_BatchGetDefinitionsByPost",
@@ -13784,7 +13915,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetDefinitionsByPostResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetDefinitionsByPostResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_ListDefinitionTags",
@@ -13830,7 +13962,8 @@
           "desc": "Only metrics whose name contains this text; upper and lower case are the same"
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.ListDefinitionTagsResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.ListDefinitionTagsResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_ListMetrics",
@@ -13890,7 +14023,8 @@
           "desc": "Page to return: next_page_token of the previous page"
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.ListMetricsResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.ListMetricsResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_GetMetric",
@@ -13912,7 +14046,8 @@
           "desc": "LUID of the metric"
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.GetMetricResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.GetMetricResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_CreateMetric",
@@ -14078,7 +14213,8 @@
           "desc": "Metric LUIDs, separated by commas"
         }
       ],
-      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetMetricsResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetMetricsResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_BatchGetMetricsByPost",
@@ -14112,7 +14248,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetMetricsByPostResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.BatchGetMetricsByPostResponse+json",
+      "reads": true
     },
     {
       "id": "MetricQueryService_CreateTag",
@@ -14211,7 +14348,8 @@
       ],
       "method": "GET",
       "path": "/api/-/pulse/entitlements",
-      "accept": "application/vnd.tableau.metricqueryservice.v1.GetEntitlementsResponse+json"
+      "accept": "application/vnd.tableau.metricqueryservice.v1.GetEntitlementsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_ListFollowedMetricsGroups",
@@ -14254,7 +14392,8 @@
           ]
         }
       ],
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.ListFollowedMetricsGroupsResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.ListFollowedMetricsGroupsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_GetRecommendedMetrics",
@@ -14270,7 +14409,8 @@
       ],
       "method": "GET",
       "path": "/api/-/pulse/metrics:recommended",
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.GetRecommendedMetricsResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.GetRecommendedMetricsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_ListSubscriptions",
@@ -14312,7 +14452,8 @@
           "desc": "Only metrics this user follows"
         }
       ],
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.ListSubscriptionsResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.ListSubscriptionsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_GetSubscription",
@@ -14333,7 +14474,8 @@
           "name": "subscription-id"
         }
       ],
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.GetSubscriptionResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.GetSubscriptionResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_CreateSubscription",
@@ -14445,7 +14587,8 @@
           "desc": "Comma-separated subscription LUIDs"
         }
       ],
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.BatchGetSubscriptionsResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.BatchGetSubscriptionsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_BatchGetMetricFollowerCounts",
@@ -14469,7 +14612,8 @@
           "desc": "Metric LUIDs, separated by commas; without them, every metric"
         }
       ],
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.BatchGetMetricFollowerCountsResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.BatchGetMetricFollowerCountsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_DeleteSubscription",
@@ -14515,7 +14659,8 @@
           "desc": "LUID of the user [default: the signed-in user]"
         }
       ],
-      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.GetUserPreferencesResponse+json"
+      "accept": "application/vnd.tableau.pulse.subscriptionservice.v1.GetUserPreferencesResponse+json",
+      "reads": true
     },
     {
       "id": "PulseSubscriptionService_UpdateUserPreferences",
@@ -14660,7 +14805,8 @@
           "desc": "Page to return: next_page_token of the previous page"
         }
       ],
-      "accept": "application/vnd.tableau.alertservice.v1.ListAlertsResponse+json"
+      "accept": "application/vnd.tableau.alertservice.v1.ListAlertsResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GenerateInsightBundleBAN",
@@ -14688,7 +14834,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleBANResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleBANResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GenerateInsightBundleBasic",
@@ -14716,7 +14863,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleBasicResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleBasicResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GenerateInsightBundleBreakdown",
@@ -14744,7 +14892,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleBreakdownResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleBreakdownResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GenerateInsightBundleDetail",
@@ -14772,7 +14921,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleDetailResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleDetailResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GenerateInsightBundleExploration",
@@ -14800,7 +14950,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleExplorationResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleExplorationResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GenerateInsightBundleSpringboard",
@@ -14828,7 +14979,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleSpringboardResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GenerateInsightBundleSpringboardResponse+json",
+      "reads": true
     },
     {
       "id": "EmbeddingsService_GenerateInsightBrief",
@@ -14899,7 +15051,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.embeddingsservice.v1.GenerateInsightBriefResponse+json"
+      "accept": "application/vnd.tableau.pulse.embeddingsservice.v1.GenerateInsightBriefResponse+json",
+      "reads": true
     },
     {
       "id": "PulseInsightsService_GetMeasurementPeriods",
@@ -14970,7 +15123,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GetMeasurementPeriodsResponse+json"
+      "accept": "application/vnd.tableau.pulse.insightsservice.v1.GetMeasurementPeriodsResponse+json",
+      "reads": true
     },
     {
       "id": "ImageService_GenerateMetricCardImage",
@@ -15044,7 +15198,8 @@
           }
         ]
       },
-      "accept": "application/vnd.tableau.imageservice.v1.GenerateMetricCardImageResponse+json"
+      "accept": "application/vnd.tableau.imageservice.v1.GenerateMetricCardImageResponse+json",
+      "reads": true
     },
     {
       "id": "list_graphs",
@@ -15060,7 +15215,8 @@
       ],
       "method": "GET",
       "path": "/api/v1/knowledge/graphs",
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "search_nodes",
@@ -15121,7 +15277,8 @@
           }
         ]
       },
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "get_node",
@@ -15157,7 +15314,8 @@
           "desc": "ID of the graph [default: the active graph of the site]"
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "get_lineage",
@@ -15187,7 +15345,8 @@
           "desc": "ID of the graph [default: the active graph of the site]"
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "get_node_impact",
@@ -15217,7 +15376,8 @@
           "desc": "ID of the graph [default: the active graph of the site]"
         }
       ],
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "search_edges",
@@ -15275,7 +15435,8 @@
           }
         ]
       },
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "search_sources",
@@ -15311,7 +15472,8 @@
           }
         ]
       },
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "search_suggestions",
@@ -15370,7 +15532,8 @@
           }
         ]
       },
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "search_semantic_contexts",
@@ -15424,7 +15587,8 @@
           }
         ]
       },
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "search_node_semantic_contexts",
@@ -15484,7 +15648,8 @@
           }
         ]
       },
-      "accept": "application/json"
+      "accept": "application/json",
+      "reads": true
     },
     {
       "id": "create_semantic_context",
@@ -15691,7 +15856,8 @@
           "kind": "bool",
           "desc": "Only clients without a pool; not with --pool-id or --only-default-pool"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_bridge_client",
@@ -15711,7 +15877,8 @@
         {
           "name": "bridge-client-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "move_bridge_client",
@@ -15778,7 +15945,8 @@
         "tableau:bridge_rest_api:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/bridge-pools"
+      "path": "/api/{api-version}/sites/{site-id}/bridge-pools",
+      "reads": true
     },
     {
       "id": "create_bridge_pool",
@@ -15873,7 +16041,8 @@
         "tableau:bridge_rest_api:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/bridge-domain-maps"
+      "path": "/api/{api-version}/sites/{site-id}/bridge-domain-maps",
+      "reads": true
     },
     {
       "id": "add_domain_to_pool",
@@ -16043,7 +16212,8 @@
         "tableau:bridge_rest_api:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/bridge-routing-rules"
+      "path": "/api/{api-version}/sites/{site-id}/bridge-routing-rules",
+      "reads": true
     },
     {
       "id": "get_routing_rule",
@@ -16063,7 +16233,8 @@
         {
           "name": "routing-rule-id"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_routing_rule",
@@ -16252,7 +16423,8 @@
         "tableau:connected_apps_direct_trust:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/connected-apps/direct-trust"
+      "path": "/api/{api-version}/sites/{site-id}/connected-apps/direct-trust",
+      "reads": true
     },
     {
       "id": "get_connectedapp",
@@ -16272,7 +16444,8 @@
           "name": "client-id",
           "desc": "Client ID of the connected app"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_connectedapp",
@@ -16430,7 +16603,8 @@
           "name": "secret-id",
           "desc": "ID of the secret"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_connectedapp_secret",
@@ -16486,7 +16660,8 @@
         "tableau:external_authorization_servers:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/connected-apps/external-authorization-servers"
+      "path": "/api/{api-version}/sites/{site-id}/connected-apps/external-authorization-servers",
+      "reads": true
     },
     {
       "id": "get_connectedapp_eas",
@@ -16506,7 +16681,8 @@
           "name": "eas-id",
           "desc": "ID of the authorization server"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_connectedapp_eas",
@@ -16627,7 +16803,8 @@
           "kind": "string",
           "desc": "ID of the configuration, from \"site list-auth-configurations\""
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_openid_connect_configuration",
@@ -16944,7 +17121,8 @@
         "tableau:scim_configurations:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/scimConfigurations"
+      "path": "/api/{api-version}/sites/{site-id}/scimConfigurations",
+      "reads": true
     },
     {
       "id": "get_scim_configuration",
@@ -16964,7 +17142,8 @@
           "name": "scim-configuration-id",
           "desc": "ID of the SCIM configuration"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "create_scim_configuration",
@@ -17106,7 +17285,8 @@
       "version": "Requires API 3.19 (Tableau Server 2023.1)",
       "method": "GET",
       "path": "/api/-/authn-service/identity-pools",
-      "accept": "application/vnd.tableau.authn.v1.ListIdentityPoolsResponse+json"
+      "accept": "application/vnd.tableau.authn.v1.ListIdentityPoolsResponse+json",
+      "reads": true
     },
     {
       "id": "AuthnService_FindIdentityPoolByUuid",
@@ -17125,7 +17305,8 @@
           "desc": "ID of the identity pool"
         }
       ],
-      "accept": "application/vnd.tableau.authn.v1.FindIdentityPoolByUuidResponse+json"
+      "accept": "application/vnd.tableau.authn.v1.FindIdentityPoolByUuidResponse+json",
+      "reads": true
     },
     {
       "id": "AuthnService_RegisterIdentityPool",
@@ -17255,7 +17436,8 @@
       "version": "Requires API 3.19 (Tableau Server 2023.1)",
       "method": "GET",
       "path": "/api/-/authn-service/identity-stores",
-      "accept": "application/vnd.tableau.authn.v1.ListIdentityStoresResponse+json"
+      "accept": "application/vnd.tableau.authn.v1.ListIdentityStoresResponse+json",
+      "reads": true
     },
     {
       "id": "AuthnService_RegisterIdentityStoreTAG",
@@ -17328,7 +17510,8 @@
       "version": "Requires API 3.19 (Tableau Server 2023.1)",
       "method": "GET",
       "path": "/api/-/authn-service/auth-configurations",
-      "accept": "application/vnd.tableau.authn.v1.ListAuthConfigurationsResponse+json"
+      "accept": "application/vnd.tableau.authn.v1.ListAuthConfigurationsResponse+json",
+      "reads": true
     },
     {
       "id": "AuthnService_RegisterAuthConfiguration",
@@ -17624,7 +17807,8 @@
         "tableau:domains:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/domains"
+      "path": "/api/{api-version}/domains",
+      "reads": true
     },
     {
       "id": "update_server_active_directory_domain",
@@ -17675,7 +17859,8 @@
         "tableau:mobile_security_site_settings:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/settings/mobilesecuritysettings"
+      "path": "/api/{api-version}/settings/mobilesecuritysettings",
+      "reads": true
     },
     {
       "id": "get_mobile_security_settings_for_site",
@@ -17690,7 +17875,8 @@
         "tableau:mobile_security_site_settings:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/settings/mobilesecuritysettings"
+      "path": "/api/{api-version}/sites/{site-id}/settings/mobilesecuritysettings",
+      "reads": true
     },
     {
       "id": "Update_mobile_security_settings_for_site",
@@ -17785,7 +17971,8 @@
         "tableau:mcp_site_settings:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/settings/mcp"
+      "path": "/api/{api-version}/sites/{site-id}/settings/mcp",
+      "reads": true
     },
     {
       "id": "create_tableau_mcp_settings_for_site",
@@ -17875,7 +18062,8 @@
         "tableau:embedding_site_settings:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/settings/embedding"
+      "path": "/api/{api-version}/sites/{site-id}/settings/embedding",
+      "reads": true
     },
     {
       "id": "update_embedding_settings_for_site",
@@ -17922,7 +18110,8 @@
       ],
       "method": "GET",
       "path": "/api/-/customdomains/site/{site-id}",
-      "accept": "application/vnd.tableau.customdomains.v1.GetSiteCustomDomainResponse+json"
+      "accept": "application/vnd.tableau.customdomains.v1.GetSiteCustomDomainResponse+json",
+      "reads": true
     },
     {
       "id": "CustomDomainsService_getSiteCustomDomainSettings",
@@ -17938,7 +18127,8 @@
       ],
       "method": "GET",
       "path": "/api/-/customdomains/settings/site/{site-id}",
-      "accept": "application/vnd.tableau.customdomains.v1.SiteCustomDomainSettingsResponse+json"
+      "accept": "application/vnd.tableau.customdomains.v1.SiteCustomDomainSettingsResponse+json",
+      "reads": true
     },
     {
       "id": "CustomDomainsService_createSiteCustomDomainSettings",
@@ -18094,7 +18284,8 @@
         "tableau:extensions_server_settings:read"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/settings/extensions"
+      "path": "/api/{api-version}/settings/extensions",
+      "reads": true
     },
     {
       "id": "update_tableau_extensions_server_settings",
@@ -18140,7 +18331,8 @@
         "tableau:extensions_site_settings:embed"
       ],
       "method": "GET",
-      "path": "/api/{api-version}/sites/{site-id}/settings/extensions"
+      "path": "/api/{api-version}/sites/{site-id}/settings/extensions",
+      "reads": true
     },
     {
       "id": "update_tableau_extensions_site_settings",
@@ -18236,7 +18428,8 @@
       ],
       "method": "GET",
       "path": "/api/-/settings/server/extensions/analytics",
-      "accept": "application/vnd.tableau.analyticsextensions.v1.ServerSettings+json"
+      "accept": "application/vnd.tableau.analyticsextensions.v1.ServerSettings+json",
+      "reads": true
     },
     {
       "id": "AnalyticsExtensionsService_updateAnalyticsExtensionsServerSettings",
@@ -18279,7 +18472,8 @@
       ],
       "method": "GET",
       "path": "/api/-/settings/site/extensions/analytics",
-      "accept": "application/vnd.tableau.analyticsextensions.v1.SiteSettings+json"
+      "accept": "application/vnd.tableau.analyticsextensions.v1.SiteSettings+json",
+      "reads": true
     },
     {
       "id": "AnalyticsExtensionsService_updateAnalyticsExtensionsSiteSettings",
@@ -18321,7 +18515,8 @@
       ],
       "method": "GET",
       "path": "/api/-/settings/site/extensions/analytics/connections",
-      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionList+json"
+      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionList+json",
+      "reads": true
     },
     {
       "id": "AnalyticsExtensionsService_getAnalyticsExtensionsConnection",
@@ -18342,7 +18537,8 @@
           "desc": "ID of the connection"
         }
       ],
-      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionItem+json"
+      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionItem+json",
+      "reads": true
     },
     {
       "id": "AnalyticsExtensionsService_addAnalyticsExtensionsConnection",
@@ -18548,7 +18744,8 @@
           "name": "workbook-id"
         }
       ],
-      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionMetadataList+json"
+      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionMetadataList+json",
+      "reads": true
     },
     {
       "id": "AnalyticsExtensionsService_getSelectedConnectionForWorkbook",
@@ -18568,7 +18765,8 @@
           "name": "workbook-id"
         }
       ],
-      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionMetadata+json"
+      "accept": "application/vnd.tableau.analyticsextensions.v1.ConnectionMetadata+json",
+      "reads": true
     },
     {
       "id": "AnalyticsExtensionsService_updateWorkbookWithConnection",
@@ -18640,7 +18838,8 @@
       "version": "Requires API 3.11 (Tableau Server 2021.1)",
       "method": "GET",
       "path": "/api/-/settings/server/extensions/dashboard",
-      "accept": "application/vnd.tableau.extensions.dashboard.v1.ServerSettings+json"
+      "accept": "application/vnd.tableau.extensions.dashboard.v1.ServerSettings+json",
+      "reads": true
     },
     {
       "id": "DashboardExtensionsServerSettingsService_updateDashboardExtensionsServerSettings",
@@ -18699,7 +18898,8 @@
       "version": "Requires API 3.11 (Tableau Server 2021.1)",
       "method": "GET",
       "path": "/api/-/settings/server/extensions/dashboard/blockListItems",
-      "accept": "application/vnd.tableau.extensions.dashboard.v1.BlockListItems+json"
+      "accept": "application/vnd.tableau.extensions.dashboard.v1.BlockListItems+json",
+      "reads": true
     },
     {
       "id": "DashboardExtensionsServerSettingsService_getDashboardExtensionsBlockListItem",
@@ -18719,7 +18919,8 @@
           "desc": "ID of the entry in the block list"
         }
       ],
-      "accept": "application/vnd.tableau.extensions.dashboard.v1.BlockListItem+json"
+      "accept": "application/vnd.tableau.extensions.dashboard.v1.BlockListItem+json",
+      "reads": true
     },
     {
       "id": "DashboardExtensionsServerSettingsService_createDashboardExtensionsBlockListItem",
@@ -18779,7 +18980,8 @@
       "version": "Requires API 3.11 (Tableau Cloud March 2021, Tableau Server 2021.1)",
       "method": "GET",
       "path": "/api/-/settings/site/extensions/dashboard",
-      "accept": "application/vnd.tableau.extensions.dashboard.v1.SiteSettings+json"
+      "accept": "application/vnd.tableau.extensions.dashboard.v1.SiteSettings+json",
+      "reads": true
     },
     {
       "id": "DashboardExtensionsSiteSettingsService_updateDashboardExtensionsSiteSettings",
@@ -18854,7 +19056,8 @@
       "version": "Requires API 3.11 (Tableau Cloud March 2021, Tableau Server 2021.1)",
       "method": "GET",
       "path": "/api/-/settings/site/extensions/dashboard/safeListItems",
-      "accept": "application/vnd.tableau.extensions.dashboard.v1.SafeListItems+json"
+      "accept": "application/vnd.tableau.extensions.dashboard.v1.SafeListItems+json",
+      "reads": true
     },
     {
       "id": "DashboardExtensionsSiteSettingsService_getDashboardExtensionsSafeListItem",
@@ -18873,7 +19076,8 @@
           "desc": "ID of the entry in the safe list"
         }
       ],
-      "accept": "application/vnd.tableau.extensions.dashboard.v1.SafeListItem+json"
+      "accept": "application/vnd.tableau.extensions.dashboard.v1.SafeListItem+json",
+      "reads": true
     },
     {
       "id": "DashboardExtensionsServerSettingsService_createDashboardExtensionsSafeListItem",
@@ -19025,7 +19229,8 @@
           "kind": "string",
           "desc": "Fields to return: _default_, _all_ or a comma-separated list of names"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_metric",
@@ -19046,7 +19251,8 @@
           "name": "metric-id",
           "desc": "LUID of the metric"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "get_metric_data",
@@ -19069,7 +19275,8 @@
           "desc": "LUID of the metric"
         }
       ],
-      "output": "text"
+      "output": "text",
+      "reads": true
     },
     {
       "id": "update_metric",
@@ -19163,7 +19370,8 @@
       ],
       "method": "GET",
       "path": "/api/-/askdata/lenses",
-      "accept": "application/vnd.tableau.nlp.lens.publicrest.v1.ListLensesResponse+json"
+      "accept": "application/vnd.tableau.nlp.lens.publicrest.v1.ListLensesResponse+json",
+      "reads": true
     },
     {
       "id": "LensService_getLens",
@@ -19185,7 +19393,8 @@
           "desc": "LUID of the lens"
         }
       ],
-      "accept": "application/vnd.tableau.nlp.lens.publicrest.v1.GetLensResponse+json"
+      "accept": "application/vnd.tableau.nlp.lens.publicrest.v1.GetLensResponse+json",
+      "reads": true
     },
     {
       "id": "LensService_createLens",
@@ -19343,7 +19552,8 @@
           "name": "lens-id",
           "desc": "LUID of the lens"
         }
-      ]
+      ],
+      "reads": true
     },
     {
       "id": "add_ask_data_lens_permissions",

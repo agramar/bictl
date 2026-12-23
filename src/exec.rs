@@ -23,6 +23,10 @@ use std::{
 const SINGLE_REQUEST_LIMIT: u64 = 64 * 1024 * 1024;
 const MAX_CHUNKS: u64 = 1000;
 
+/// Paths for `bictl api post` that only answer queries.
+const READING_PATHS: &[&str] =
+    &["api/metadata/graphql", "api/v1/vizql-data-service/query-datasource", "api/v1/vizql-data-service/read-metadata"];
+
 struct Upload {
     path: String,
     name: String,
@@ -43,7 +47,29 @@ struct Plan<'a> {
     preview: String,
 }
 
+/// Stops a command that may change something in read-only mode. `--dry-run` sends nothing, so it stays possible.
+fn guard(ctx: &Context, command: &str, reads: bool) -> Result<()> {
+    if reads || !ctx.g.read_only || ctx.g.dry_run {
+        return Ok(());
+    }
+    Err(Error::Usage(format!(
+        "read-only mode is on (--read-only or BICTL_READ_ONLY), so `bictl {command}` was not sent; --dry-run shows the request"
+    )))
+}
+
+/// The same decision for `bictl api`, where only the method and the path are known.
+fn only_reads(method: &str, path: &str) -> bool {
+    let path = path.split('?').next().unwrap_or_default().trim_matches('/');
+    match method {
+        // Testing a webhook is a GET request, but it calls the address of the webhook.
+        "GET" => !(path.contains("/webhooks/") && path.ends_with("/test")),
+        "POST" => READING_PATHS.contains(&path),
+        _ => false,
+    }
+}
+
 pub fn run(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
+    guard(ctx, &op.command(), op.reads)?;
     let mut plan = Plan::new(op, m, ctx.g.dry_run)?;
     if ctx.g.dry_run {
         let s = if op.is_public() { ctx.server_only()? } else { ctx.session()? };
@@ -364,7 +390,7 @@ impl<'a> Plan<'a> {
 }
 
 /// A request as text, without the token. Secrets in `body` are already masked.
-fn show_request(req: &Request, body: &str, token: bool) -> String {
+pub fn show_request(req: &Request, body: &str, token: bool) -> String {
     let mut out = format!("{} {}\n", req.method, req.url);
     for (k, v) in &req.headers {
         if k == TOKEN_HEADER {
@@ -396,7 +422,7 @@ impl Upload {
 
 impl Context<'_> {
     /// Sends a request, signing in again once if the session has expired and credentials are in the environment.
-    fn call(&mut self, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
+    pub fn call(&mut self, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
         let s = self.session()?;
         let res = self.client.send(make(&s))?;
         if res.status == 401 {
@@ -461,6 +487,7 @@ fn upload(ctx: &mut Context, u: &Upload) -> Result<String> {
 }
 
 pub fn upload_command(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
+    guard(ctx, "file-upload upload", false)?;
     let u = Upload::open(text(m, "file").unwrap_or_default(), m)?;
     if ctx.g.dry_run {
         let s = ctx.session()?;
@@ -650,6 +677,7 @@ pub fn api(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     if path.contains("://") {
         return Err(Error::Usage("PATH is a path on the signed-in server, not a URL".into()));
     }
+    guard(ctx, &format!("api {method} {path}"), only_reads(&method, path))?;
     let body = text(m, "body").map(read_argument).transpose()?;
     let guess = |b: &String| if b.trim_start().starts_with('<') { "application/xml" } else { "application/json" };
     let content_type = text(m, "content-type").or_else(|| body.as_ref().map(guess)).unwrap_or_default().to_string();
@@ -708,7 +736,7 @@ pub fn text<'m>(m: &'m ArgMatches, id: &str) -> Option<&'m str> {
     m.try_get_one::<String>(id).ok().flatten().map(String::as_str)
 }
 
-fn many(m: &ArgMatches, id: &str) -> Vec<String> {
+pub fn many(m: &ArgMatches, id: &str) -> Vec<String> {
     m.try_get_many::<String>(id).ok().flatten().map(|v| v.cloned().collect()).unwrap_or_default()
 }
 
@@ -717,7 +745,7 @@ pub fn flag(m: &ArgMatches, id: &str) -> bool {
 }
 
 /// `@FILE` is the content of a file, `-` is standard input, anything else stands for itself.
-fn read_argument(v: &str) -> Result<String> {
+pub fn read_argument(v: &str) -> Result<String> {
     if v == "-" {
         let mut s = String::new();
         std::io::stdin().read_to_string(&mut s)?;

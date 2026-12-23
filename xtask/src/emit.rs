@@ -165,6 +165,7 @@ impl Builder<'_> {
             },
         );
         self.set("confirm", (method == "DELETE" || c.has("confirm")) && !c.has("noconfirm"));
+        self.set("reads", (method == "GET" && !c.has("acts")) || c.has("reads"));
     }
 
     fn rename(&self, path: &str) -> String {

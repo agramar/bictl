@@ -28,6 +28,11 @@ bictl auth status
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
 
+- **Older than 0.2.0:** `--read-only` and `bictl metadata lineage` are missing. Offer to update with the same instructions.
+
+If the task only needs to look things up, add `--read-only` to every command. bictl then refuses anything that may change the
+site, so a wrong guess does no harm.
+
 ## 2. Find the command
 
 ```sh
@@ -86,6 +91,9 @@ The site is shared, and most changes take effect for everybody at once.
 `permission replace` and `permission replace-default` remove every rule that is not in the request. To add a rule, use
 `add-permissions` of the content type.
 
+If a command fails with "read-only mode is on" and you did not add `--read-only`, the user set `BICTL_READ_ONLY` on purpose.
+Do not unset it or go around it with other tools. Say what you wanted to change and let the user decide.
+
 ## 6. Wait for jobs and handle errors
 
 Refreshes, `--as-job` publishing and imports only start a job. Add `--wait` to wait for the result; the command fails if the
@@ -95,15 +103,29 @@ job fails. `bictl job get LUID` shows the details later.
 | --- | --- | --- |
 | 0 | Success | |
 | 1 | The server refused, or a job failed | Read the message; it has the HTTP status and the Tableau error code |
-| 2 | Wrong usage | Read `--help`; do not try variations blindly |
+| 2 | Wrong usage, or refused by read-only mode | Read the message and `--help`; do not try variations blindly |
 | 3 | Not signed in, or the session expired | Ask the user to sign in again |
 
 - **403** means that the signed-in user may not do this. Tell the user; do not look for a way around it.
 - **404** can also mean that the user may not see the item, or that the site is a different one.
 - "Requires API x.y" in `--help`: compare it with `apiVersion` in `bictl auth status`.
 
+## 7. Questions about dependencies
+
+"What uses this table?", "What breaks if I change this data source?" and "Where does this workbook get its data?" take one
+command:
+
+```sh
+bictl metadata lineage table orders -o csv
+```
+
+For other questions about fields, formulas or many items at once, write a GraphQL query. Look the names up with
+`bictl metadata schema TYPE -o csv --columns name,type` instead of guessing them; one wrong field fails the whole query.
+`references/recipes.md` has examples. A "warning:" line means that results are missing: narrow the query or fetch it in pages
+before you report it as complete.
+
 ## When no option fits
 
 - `--set PATH=VALUE` sets any part of the request body, `--param KEY=VALUE` adds a query parameter, and `--body @FILE`
   replaces the body.
-- `bictl api METHOD PATH` sends any request with the same session, for example to the Metadata API.
+- `bictl api METHOD PATH` sends any request with the same session.

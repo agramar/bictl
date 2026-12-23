@@ -41,6 +41,8 @@ pub struct Operation {
     pub output: String,
     pub job: bool,
     pub confirm: bool,
+    /// Changes nothing, on the server or elsewhere. Unknown commands count as changes.
+    pub reads: bool,
 }
 
 #[derive(Deserialize)]
