@@ -29,6 +29,13 @@ impl Received {
     }
 }
 
+// Anything else is looked up as a name.
+const W1: &str = "11111111-aaaa-4111-8111-111111111111";
+const U1: &str = "22222222-aaaa-4111-8111-111111111111";
+const V1: &str = "33333333-aaaa-4111-8111-111111111111";
+const P1: &str = "44444444-aaaa-4111-8111-111111111111";
+const D1: &str = "55555555-aaaa-4111-8111-111111111111";
+
 struct Reply(u16, Vec<(&'static str, String)>, Vec<u8>);
 
 fn xml(body: &str) -> Reply {
@@ -250,13 +257,13 @@ fn publishes_a_small_file_in_one_request() {
     let f = Fixture::new(|r| (r.method == "POST" && r.path.contains("/workbooks?")).then(|| xml("<workbook id=\"w1\"/>")));
     f.login();
     std::fs::write(f.dir.join("매출.twbx"), b"PK\r\n--binary\0").unwrap();
-    f.ok(&["workbook", "publish", "매출.twbx", "--project-id", "p1", "--overwrite"]);
+    f.ok(&["workbook", "publish", "매출.twbx", "--project-id", P1, "--overwrite"]);
     let r = &f.requests()[0];
     assert_eq!(r.path, "/api/3.27/sites/site-1/workbooks?overwrite=true");
     let boundary = r.header("content-type").strip_prefix("multipart/mixed; boundary=").unwrap();
     let expected = format!(
         "--{boundary}\r\nContent-Disposition: form-data; name=\"request_payload\"\r\nContent-Type: text/xml\r\n\r\n\
-         <tsRequest><workbook name=\"매출\"><project id=\"p1\"/></workbook></tsRequest>\r\n\
+         <tsRequest><workbook name=\"매출\"><project id=\"{P1}\"/></workbook></tsRequest>\r\n\
          --{boundary}\r\nContent-Disposition: form-data; name=\"tableau_workbook\"; filename=\"upload.twbx\"\r\nContent-Type: application/octet-stream\r\n\r\n\
          PK\r\n--binary\0\r\n--{boundary}--\r\n"
     );
@@ -276,7 +283,7 @@ fn publishes_a_large_file_in_parts() {
     f.login();
     let data: Vec<u8> = (0..2 * 1024 * 1024 + 3).map(|i| (i % 251) as u8).collect();
     std::fs::write(f.dir.join("Big.TDSX"), &data).unwrap();
-    f.ok(&["datasource", "publish", "Big.TDSX", "--project-id", "p1", "--chunked", "--chunk-size", "1"]);
+    f.ok(&["datasource", "publish", "Big.TDSX", "--project-id", P1, "--chunked", "--chunk-size", "1"]);
     let rs = f.requests();
     let paths: Vec<_> = rs.iter().map(|r| format!("{} {}", r.method, r.path.replace("/api/3.27/sites/site-1", ""))).collect();
     let part = "PUT /fileUploads/7%3Aab";
@@ -302,7 +309,7 @@ fn updates_hyper_data_with_a_request_id() {
     f.login();
     std::fs::write(f.dir.join("new.hyper"), b"x").unwrap();
     std::fs::write(f.dir.join("actions.json"), r#"[{"action":"insert","source-table":"a","target-table":"b"}]"#).unwrap();
-    f.ok(&["datasource", "update-hyper", "d1", "new.hyper", "--actions", "@actions.json"]);
+    f.ok(&["datasource", "update-hyper", D1, "new.hyper", "--actions", "@actions.json"]);
     let r = f.requests().pop().unwrap();
     assert_eq!((r.method.as_str(), r.header("content-type")), ("PATCH", "application/json"));
     assert_eq!(r.header("requestid").len(), 36);
@@ -321,32 +328,32 @@ fn downloads_do_not_overwrite_files() {
         })
     });
     f.login();
-    f.ok(&["workbook", "download", "w1"]);
+    f.ok(&["workbook", "download", W1]);
     assert_eq!(std::fs::read(f.dir.join("S.twbx")).unwrap(), b"\0data");
-    assert!(f.fails(&["workbook", "download", "w1"], 1).contains("--yes"));
-    f.ok(&["workbook", "download", "w1", "-O", "other.twbx"]);
+    assert!(f.fails(&["workbook", "download", W1], 1).contains("--yes"));
+    f.ok(&["workbook", "download", W1, "-O", "other.twbx"]);
     assert!(f.dir.join("other.twbx").exists());
-    assert_eq!(f.run(&["workbook", "download", "w1", "-O", "-"]).stdout, b"\0data");
+    assert_eq!(f.run(&["workbook", "download", W1, "-O", "-"]).stdout, b"\0data");
 }
 
 #[test]
 fn deleting_needs_confirmation() {
     let f = Fixture::new(|r| (r.method == "DELETE").then(|| Reply(204, vec![], vec![])));
     f.login();
-    assert!(f.fails(&["workbook", "delete", "w1"], 2).contains("--yes"));
+    assert!(f.fails(&["workbook", "delete", W1], 2).contains("--yes"));
     assert!(f.requests().is_empty());
-    assert_eq!(f.ok(&["workbook", "delete", "w1", "--yes"]), "");
-    f.ok(&["workbook", "delete-permission", "w1", "--user-id", "u", "--capability", "Read", "--mode", "allow", "-y"]);
+    assert_eq!(f.ok(&["workbook", "delete", W1, "--yes"]), "");
+    f.ok(&["workbook", "delete-permission", W1, "--user-id", U1, "--capability", "Read", "--mode", "allow", "-y"]);
     f.ok(&["label", "delete-from-content", "--content", "contentType=table,id=t", "-y"]);
     let rs = f.requests();
-    assert_eq!(rs[1].path, "/api/3.27/sites/site-1/workbooks/w1/permissions/users/u/Read/Allow");
+    assert_eq!(rs[1].path, format!("/api/3.27/sites/site-1/workbooks/{W1}/permissions/users/{U1}/Read/Allow"));
     assert_eq!(rs[2].text(), "<tsRequest><contentList><content contentType=\"table\" id=\"t\"/></contentList></tsRequest>");
 }
 
 #[test]
 fn reports_errors_of_the_server() {
     let f = Fixture::new(|r| {
-        r.path.ends_with("/views/v1").then(|| {
+        r.path.ends_with(&format!("/views/{V1}")).then(|| {
             Reply(
                 401,
                 vec![],
@@ -355,9 +362,9 @@ fn reports_errors_of_the_server() {
         })
     });
     f.login();
-    let err = f.fails(&["workbook", "get", "w9"], 1);
+    let err = f.fails(&["workbook", "get", V1], 1);
     assert!(err.contains("Not Found") && err.contains("HTTP 404, code 404000"), "{err}");
-    assert!(f.fails(&["view", "get", "v1"], 3).contains("auth login"));
+    assert!(f.fails(&["view", "get", V1], 3).contains("auth login"));
     assert!(f.fails(&["workbook", "get"], 2).contains("WORKBOOK-ID"));
 }
 
@@ -394,7 +401,7 @@ fn waits_for_jobs() {
         _ => None,
     });
     f.login();
-    let out = f.run(&["workbook", "refresh", "w1", "--wait"]);
+    let out = f.run(&["workbook", "refresh", W1, "--wait"]);
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("job j1 failed"));
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -405,8 +412,8 @@ fn waits_for_jobs() {
 #[test]
 fn dry_run_sends_nothing_and_hides_secrets() {
     let f = Fixture::new(|_| None);
-    let out = f.ok(&["user", "update", "u1", "--password", "hunter2", "--email", "a@b.c", "--dry-run"]);
-    assert!(out.starts_with("PUT https://SERVER/api/3.30/sites/SITE-ID/users/u1\n"), "{out}");
+    let out = f.ok(&["user", "update", U1, "--password", "hunter2", "--email", "a@b.c", "--dry-run"]);
+    assert!(out.starts_with(&format!("PUT https://SERVER/api/3.30/sites/SITE-ID/users/{U1}\n")), "{out}");
     assert!(out.contains("password=\"***\"") && !out.contains("hunter2"));
     std::fs::write(f.dir.join("a.twb"), b"x").unwrap();
     let out = f.ok(&["workbook", "publish", "a.twb", "--connection", "serverAddress=db,password=hunter2", "--dry-run"]);
@@ -416,13 +423,13 @@ fn dry_run_sends_nothing_and_hides_secrets() {
     std::fs::write(f.dir.join("body.xml"), "<tsRequest>\n  <user name=\"n\" password=\"hunter2\"/>\n</tsRequest>").unwrap();
     for (args, shown) in [
         (
-            &["workbook", "upload-keychain", "w1", "--encrypted-keychain", "hunter2"][..],
+            &["workbook", "upload-keychain", W1, "--encrypted-keychain", "hunter2"][..],
             "<encryptedKeychain>***</encryptedKeychain>",
         ),
-        (&["user", "upload-credentials", "u1", "--encrypted-keychain", "hunter2"], "<encryptedKeychain>***</encryptedKeychain>"),
-        (&["user", "update", "u1", "--set", "user@password=hunter2"], "<user password=\"***\"/>"),
-        (&["user", "update", "u1", "--body", "@body.xml"], "\n  <user name=\"n\" password=\"***\"/>\n"),
-        (&["user", "update", "u1", "--body", "<user password=\"hunter2\">"], "hidden"),
+        (&["user", "upload-credentials", U1, "--encrypted-keychain", "hunter2"], "<encryptedKeychain>***</encryptedKeychain>"),
+        (&["user", "update", U1, "--set", "user@password=hunter2"], "<user password=\"***\"/>"),
+        (&["user", "update", U1, "--body", "@body.xml"], "\n  <user name=\"n\" password=\"***\"/>\n"),
+        (&["user", "update", U1, "--body", "<user password=\"hunter2\">"], "hidden"),
         (&["api", "post", "/api/x", "--body", r#"{"a":{"client_secret":"hunter2"}}"#], r#"{"a":{"client_secret":"***"}}"#),
     ] {
         let out = f.ok(&[args, &["--dry-run"]].concat());
@@ -504,10 +511,10 @@ fn read_only_mode_refuses_changes() {
     f.login();
     std::fs::write(f.dir.join("a.twb"), b"x").unwrap();
     for args in [
-        &["workbook", "delete", "w1", "--yes"][..],
-        &["workbook", "refresh", "w1"],
+        &["workbook", "delete", W1, "--yes"][..],
+        &["workbook", "refresh", W1],
         &["workbook", "publish", "a.twb"],
-        &["user", "update", "u1", "--email", "a@b.c"],
+        &["user", "update", U1, "--email", "a@b.c"],
         &["file-upload", "upload", "a.twb"],
         // A GET request, but it calls the address of the webhook.
         &["webhook", "test", "h1"],
@@ -526,10 +533,10 @@ fn read_only_mode_refuses_changes() {
     f.ok(&["metadata", "query", "{ workbooks { name } }", "--read-only"]);
     f.ok(&["api", "post", "/api/metadata/graphql", "--body", "{}", "--read-only"]);
     assert_eq!(f.requests().len(), 4);
-    assert!(f.ok(&["workbook", "delete", "w1", "--read-only", "--dry-run"]).starts_with("DELETE "));
+    assert!(f.ok(&["workbook", "delete", W1, "--read-only", "--dry-run"]).starts_with("DELETE "));
 
     for (value, refused) in [("1", true), ("true", true), ("ture", true), ("0", false), ("false", false), ("", false)] {
-        let out = f.command(&["workbook", "delete", "w1", "--yes"]).env("BICTL_READ_ONLY", value).output().unwrap();
+        let out = f.command(&["workbook", "delete", W1, "--yes"]).env("BICTL_READ_ONLY", value).output().unwrap();
         assert_eq!(out.status.code(), Some(if refused { 2 } else { 0 }), "BICTL_READ_ONLY={value}");
     }
 }
@@ -674,44 +681,139 @@ fn queries_data_sources() {
     });
     f.login();
     assert_eq!(
-        f.ok(&["datasource", "fields", "d1", "-o", "csv", "--read-only"]),
+        f.ok(&["datasource", "fields", D1, "-o", "csv", "--read-only"]),
         "name,type,role,aggregation,formula\n지역,STRING,DIMENSION,COUNT,\nMargin,REAL,MEASURE,SUM,[a]/[b]\n"
     );
-    assert!(f.ok(&["datasource", "fields", "d1", "-o", "raw"]).contains("logicalTableId"));
+    assert!(f.ok(&["datasource", "fields", D1, "-o", "raw"]).contains("logicalTableId"));
 
     let args =
-        ["datasource", "query", "d1", "--fields", "지역,SUM(Sales)", "--sort", "SUM(Sales):desc", "--limit", "5", "--read-only"];
+        ["datasource", "query", D1, "--fields", "지역,SUM(Sales)", "--sort", "SUM(Sales):desc", "--limit", "5", "--read-only"];
     assert_eq!(f.ok(&[&args[..], &["-o", "csv"]].concat()), "지역,SUM(Sales)\n동부,1378840.5509999855\n,2\n");
     let r = f.requests().pop().unwrap();
     assert_eq!(
         sent(&r),
-        json!({ "datasource": { "datasourceLuid": "d1" }, "options": { "rowLimit": 5 }, "query": { "fields": [
+        json!({ "datasource": { "datasourceLuid": D1 }, "options": { "rowLimit": 5 }, "query": { "fields": [
             { "fieldCaption": "지역" },
             { "fieldCaption": "Sales", "function": "SUM", "sortDirection": "DESC", "sortPriority": 1 }
         ] } })
     );
     let rows: Value = serde_json::from_str(&f.ok(&args)).unwrap();
     assert_eq!(rows[0]["지역"], "동부");
-    assert_eq!(f.ok(&["datasource", "query", "d1", "--fields", "Nothing"]), "[]\n");
-    f.ok(&["datasource", "query", "d1", "--query", r#"{"fields":[{"fieldCaption":"a"}]}"#]);
+    assert_eq!(f.ok(&["datasource", "query", D1, "--fields", "Nothing"]), "[]\n");
+    f.ok(&["datasource", "query", D1, "--query", r#"{"fields":[{"fieldCaption":"a"}]}"#]);
     assert_eq!(sent(f.requests().last().unwrap())["query"], json!({ "fields": [{ "fieldCaption": "a" }] }));
 
     assert!(f
-        .fails(&["datasource", "query", "d1", "--fields", "Unknown"], 1)
+        .fails(&["datasource", "query", D1, "--fields", "Unknown"], 1)
         .contains("Unknown Field: Unknown. (HTTP 400, code 400803)"));
     // The rows before a failure are printed, but the command does not succeed.
-    let out = f.run(&["datasource", "query", "d1", "--fields", "Broken", "-o", "csv"]);
+    let out = f.run(&["datasource", "query", D1, "--fields", "Broken", "-o", "csv"]);
     assert_eq!((out.status.code(), String::from_utf8_lossy(&out.stdout).as_ref()), (Some(1), "Broken\n1\n"));
     assert!(String::from_utf8_lossy(&out.stderr).contains("rows are missing"));
-    assert!(f.fails(&["datasource", "query", "d1", "--fields", "Cut"], 1).contains("not complete JSON"));
+    assert!(f.fails(&["datasource", "query", D1, "--fields", "Cut"], 1).contains("not complete JSON"));
 
     let count = f.requests().len();
-    f.fails(&["datasource", "query", "d1"], 2);
-    f.fails(&["datasource", "query", "d1", "--query", "{}", "--fields", "a"], 2);
-    f.fails(&["datasource", "query", "d1", "--query", "[]"], 2);
-    f.fails(&["datasource", "query", "d1", "--fields", "a", "--limit", "0"], 2);
-    let shown = f.ok(&["datasource", "query", "d1", "--fields", "a", "--dry-run"]);
+    f.fails(&["datasource", "query", D1], 2);
+    f.fails(&["datasource", "query", D1, "--query", "{}", "--fields", "a"], 2);
+    f.fails(&["datasource", "query", D1, "--query", "[]"], 2);
+    f.fails(&["datasource", "query", D1, "--fields", "a", "--limit", "0"], 2);
+    let shown = f.ok(&["datasource", "query", D1, "--fields", "a", "--dry-run"]);
     assert!(shown.starts_with("POST ") && shown.contains("X-Tableau-Auth: ***") && !shown.contains(TOKEN), "{shown}");
+    assert_eq!(f.requests().len(), count);
+}
+
+#[test]
+fn finds_items_by_name() {
+    let f = Fixture::new(|r| {
+        let item = |kind: &str, id: &str, name: &str, project: &str| {
+            format!("<{kind} id=\"{id}\" name=\"{name}\"><project id=\"p\" name=\"{project}\"/></{kind}>")
+        };
+        let pages = |total: usize, list: String| {
+            Some(xml(&format!("<pagination pageNumber=\"1\" pageSize=\"1000\" totalAvailable=\"{total}\"/>{list}")))
+        };
+        if r.method != "GET" {
+            return (!r.path.contains("/auth/")).then(|| Reply(204, vec![], vec![]));
+        }
+        let (path, query) = r.path.split_once('?').unwrap_or((&r.path, ""));
+        match path.rsplit('/').next().unwrap() {
+            p if p.eq_ignore_ascii_case("serverinfo") => None,
+            // The filter of the server may be less strict than the name.
+            "workbooks" if query.contains("name:eq:Monthly%20Sales&") => pages(
+                2,
+                format!(
+                    "<workbooks>{}{}</workbooks>",
+                    item("workbook", W1, "Monthly Sales", "Finance"),
+                    item("workbook", "x", "monthly sales", "A")
+                ),
+            ),
+            "workbooks" if query.contains("name:eq:Twice") => pages(
+                2,
+                format!(
+                    "<workbooks>{}{}</workbooks>",
+                    item("workbook", W1, "Twice", "Finance"),
+                    item("workbook", V1, "Twice", "HR")
+                ),
+            ),
+            "workbooks" if query.contains("pageNumber=2") => {
+                pages(1001, format!("<workbooks>{}</workbooks>", item("workbook", W1, "A, B &amp; C", "Finance")))
+            }
+            "workbooks" if !query.contains("filter") => {
+                pages(1001, format!("<workbooks>{}</workbooks>", item("workbook", V1, "A", "Finance")))
+            }
+            "users" if query.contains("ana%40example.com") => {
+                pages(1, format!("<users><user id=\"{U1}\" name=\"ana@example.com\"/></users>"))
+            }
+            "projects" => pages(1, format!("<projects><project id=\"{P1}\" name=\"재무\"/></projects>")),
+            "datasources" => pages(1, format!("<datasources>{}</datasources>", item("datasource", D1, "Orders", "Finance"))),
+            _ => pages(0, "<workbooks/>".into()),
+        }
+    });
+    f.login();
+    let last = || f.requests().pop().unwrap();
+
+    let out = f.run(&["workbook", "delete", "Monthly Sales", "--yes"]);
+    assert_eq!(String::from_utf8_lossy(&out.stderr), format!("workbook Monthly Sales: {W1}  project Finance\n"));
+    assert_eq!((last().method.as_str(), last().path), ("DELETE", format!("/api/3.27/sites/site-1/workbooks/{W1}")));
+    // Without --yes, the item that was found is shown, and nothing is deleted.
+    assert!(f.fails(&["workbook", "delete", "Monthly Sales"], 2).contains(&format!("{W1}  project Finance")));
+    assert_eq!(last().method, "GET");
+
+    let err = f.fails(&["workbook", "delete", "Twice", "--yes"], 2);
+    assert!(err.contains("2 workbooks have the name Twice") && err.contains(&format!("{V1}  project HR")), "{err}");
+    assert!(f.fails(&["workbook", "refresh", "Nothing"], 1).contains("no workbook with the name Nothing"));
+    assert_eq!(last().method, "GET");
+
+    // A filter cannot have these characters, so the whole list is read.
+    f.ok(&["workbook", "refresh", "A, B & C"]);
+    assert_eq!(last().path, format!("/api/3.27/sites/site-1/workbooks/{W1}/refresh"));
+
+    f.ok(&["workbook", "update", W1, "--project-id", "재무", "--owner-id", "ana@example.com"]);
+    assert!(last().text().contains(&format!("<project id=\"{P1}\"/><owner id=\"{U1}\"/>")), "{}", last().text());
+    f.ok(&["workbook", "add-permissions", "Monthly Sales", "--user-id", "ana@example.com", "--allow", "Read"]);
+    assert!(last().text().contains(&format!("<user id=\"{U1}\"/>")), "{}", last().text());
+    f.ok(&["workbook", "delete-permission", W1, "--user-id", "ana@example.com", "--capability", "Read", "--mode", "allow", "-y"]);
+    assert!(last().path.ends_with(&format!("/users/{U1}/Read/Allow")));
+    f.ok(&["group", "add-users", U1, "--user-id", "ana@example.com", "--user-id", V1]);
+    assert!(last().text().contains(&format!("<user id=\"{U1}\"/><user id=\"{V1}\"/>")), "{}", last().text());
+
+    // An embedded data source can have the name of a published one, and --key has its own meaning.
+    f.ok(&["workbook", "create-extracts", W1, "--datasource-id", "Orders"]);
+    assert!(last().text().contains("id=\"Orders\""), "{}", last().text());
+    let count = f.requests().len();
+    f.ok(&["workbook", "get", "MonthlySales", "--key", "contentUrl"]);
+    assert_eq!((f.requests().len() - count, last().path.contains("/workbooks/MonthlySales?key=contentUrl")), (1, true));
+
+    let count = f.requests().len();
+    let out = f.ok(&["workbook", "refresh", "Monthly Sales", "--dry-run"]);
+    assert!(out.starts_with("# WORKBOOK-ID is the LUID of the workbook Monthly Sales, which is looked up first: GET "), "{out}");
+    assert!(
+        out.contains("/workbooks?filter=name:eq:Monthly%20Sales&") && out.contains("/workbooks/WORKBOOK-ID/refresh\n"),
+        "{out}"
+    );
+    let out = f.ok(&["group", "add-users", U1, "--user-id", "a", "--user-id", "b", "--dry-run"]);
+    assert!(out.contains("<user id=\"USER-ID\"/>") && out.contains("<user id=\"USER-ID-2\"/>"), "{out}");
+    let out = f.ok(&["datasource", "query", "Orders", "--fields", "a", "--dry-run"]);
+    assert!(out.starts_with("# DATASOURCE-ID is") && out.contains(r#""datasourceLuid":"DATASOURCE-ID""#), "{out}");
     assert_eq!(f.requests().len(), count);
 }
 

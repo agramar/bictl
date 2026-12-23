@@ -6,6 +6,7 @@ mod error;
 mod exec;
 mod http;
 mod metadata;
+mod names;
 mod output;
 mod query;
 mod redact;

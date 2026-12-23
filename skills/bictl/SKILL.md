@@ -47,16 +47,25 @@ lists the options, the accepted values, the API version it needs and whether it 
 `references/recipes.md` has tested commands for common jobs: exports, publishing, refreshes, failed jobs, permissions, users,
 queries to data sources, and lineage through the Metadata API. Read it when the task is one of those.
 
-## 3. Turn names into LUIDs
+## 3. Name the item
 
-Commands take LUIDs, users say names. Look the LUID up first:
+Items have a LUID, users say names. For workbooks, data sources, views, custom views, flows, projects, users (their sign-in
+name), groups and group sets, commands take the exact name as well:
 
 ```sh
-bictl workbook list --filter name:eq:Sales --all -o csv --columns id,name,project.name,owner.id
+bictl workbook refresh 'Monthly Sales'
+bictl workbook update 'Monthly Sales' --project-id Finance --owner-id ana@example.com
 ```
 
-Names are not unique across projects. If there are several matches, show them with their projects and ask which one is meant.
-The LUID is not the number in a browser address such as `/workbooks/1234`.
+- Names are not unique across projects. With several matches the command does nothing and lists the LUIDs with their projects.
+  Show them and ask which one is meant; do not pick one yourself.
+- A command that changes something prints the LUID and the project it found. Check that it is the right item.
+- For other types, and if you know only a part of the name, use the list. The LUID is not the number in a browser address
+  such as `/workbooks/1234`.
+
+```sh
+bictl workbook list --filter projectName:eq:Finance --all -o csv --columns id,name,project.name,owner.id
+```
 
 Filters are `FIELD:OPERATOR:VALUE` (`eq`, `in`, `gt`, `gte`, `lt`, `lte`, `has`), separated by commas. For several values use
 `"name:in:[Sales,Finance]"`. Quote the argument when it contains spaces or brackets.
@@ -129,8 +138,8 @@ before you report it as complete.
 "What were the sales by region last month?" is a query to a published data source. It needs no view:
 
 ```sh
-bictl datasource fields LUID -o csv --columns name,type,role
-bictl datasource query LUID --fields 'Region,SUM(Sales)' --period 'Order Date=last month' --sort 'SUM(Sales):desc' -o csv
+bictl datasource fields Superstore -o csv --columns name,type,role
+bictl datasource query Superstore --fields 'Region,SUM(Sales)' --period 'Order Date=last month' --sort 'SUM(Sales):desc' -o csv
 ```
 
 - Look the names up with `fields` first; do not guess them. Put a name in brackets if it contains a comma or an operator:

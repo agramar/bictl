@@ -3,6 +3,7 @@
 use crate::{
     error::{Error, Result},
     exec::{flag, many, post_json, read_argument, text},
+    names::is_luid,
     output,
     session::{Context, Output},
 };
@@ -315,11 +316,6 @@ fn place(v: &Value) -> String {
     format!("{}{}{}", r.get("luid").and_then(Value::as_str).unwrap_or("?"), part("project"), part("database"))
 }
 
-fn is_luid(s: &str) -> bool {
-    s.len() == 36
-        && s.bytes().enumerate().all(|(i, b)| if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -337,11 +333,5 @@ mod tests {
         assert!(is_warning(&json!({ "message": "BACKFILL_RUNNING: Still creating the store" })));
         assert!(!is_warning(&json!({ "message": "m", "extensions": { "severity": "ERROR", "code": "TIME_LIMIT_EXCEEDED" } })));
         assert!(!is_warning(&json!({ "message": "m", "extensions": { "code": "PERMISSIONS_MODE_SWITCHED" } })));
-    }
-
-    #[test]
-    fn tells_luids_from_names() {
-        assert!(is_luid("57a8c84f-0671-4df5-964b-774fc68968b1"));
-        assert!(!is_luid("Sales") && !is_luid("57a8c84f-0671-4df5-964b-774fc68968bz"));
     }
 }

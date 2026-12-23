@@ -2,7 +2,7 @@
 
 use crate::{
     catalog::{Catalog, Field, FilePart, Operation},
-    metadata,
+    metadata, names,
 };
 use clap::{
     builder::{FalseyValueParser, PossibleValuesParser},
@@ -132,7 +132,7 @@ fn data_service() -> Vec<Command> {
     const NEEDS: &str =
         "This uses VizQL Data Service. You need the API Access permission for the data source. A site can answer 100 queries \
                          per hour for each Creator license.\n\nJWT scope: tableau:viz_data_service:read";
-    let datasource = || Arg::new("datasource").value_name("DATASOURCE-ID").required(true).help("Data source LUID");
+    let datasource = || Arg::new("datasource").value_name("DATASOURCE-ID").required(true).help("Data source name or LUID");
     let list = |id: &'static str, value: &'static str, help: &'static str| {
         Arg::new(id).long(id).value_name(value).action(ArgAction::Append).allow_hyphen_values(true).help(help)
     };
@@ -263,17 +263,18 @@ pub fn operation(op: &Operation) -> Command {
             "site" => " [default: the signed-in site]",
             _ => "",
         };
-        let help = describe(&p.desc, &p.values, &human(&p.name)) + default;
+        let (help, value) = named(&p.name, &p.desc, describe(&p.desc, &p.values, &human(&p.name)));
+        let help = help + default;
         if op.is_positional(p) {
             c = c.arg(Arg::new(id).value_name(p.name.to_uppercase()).required(p.default.is_empty()).help(help));
         } else if p.default != "site" {
-            c = c.arg(Arg::new(id).long(p.name.clone()).value_name("LUID").help(help));
+            c = c.arg(Arg::new(id).long(p.name.clone()).value_name(value).help(help));
         }
     }
     if op.has_grantee() {
         c = c
-            .arg(Arg::new("user").long("user-id").value_name("LUID").help("User whose permission is removed"))
-            .arg(Arg::new("group").long("group-id").value_name("LUID").help("Group whose permission is removed"))
+            .arg(Arg::new("user").long("user-id").value_name("NAME|LUID").help("User whose permission is removed"))
+            .arg(Arg::new("group").long("group-id").value_name("NAME|LUID").help("Group whose permission is removed"))
             .group(clap::ArgGroup::new("grantee").args(["user", "group"]).required(true))
             .arg(
                 Arg::new("capability")
@@ -412,17 +413,20 @@ fn field(i: usize, f: &Field) -> Vec<Arg> {
     match f.kind.as_str() {
         "const" | "ensure" => vec![],
         "grants" => vec![
-            list("user-id", "LUID", "User the rule applies to; repeatable"),
-            list("group-id", "LUID", "Group the rule applies to; repeatable"),
-            list("group-set-id", "LUID", "Group set the rule applies to; repeatable"),
+            list("user-id", "NAME|LUID", "User the rule applies to; repeatable"),
+            list("group-id", "NAME|LUID", "Group the rule applies to; repeatable"),
+            list("group-set-id", "NAME|LUID", "Group set the rule applies to; repeatable"),
             list("allow", "CAPABILITY", "Capability to allow, for example Read,Filter,ExportData"),
             list("deny", "CAPABILITY", "Capability to deny"),
         ],
-        "list" => vec![Arg::new(id)
-            .long(f.flag.clone())
-            .value_name(if f.flag.ends_with("-id") { "LUID" } else { "VALUE" })
-            .action(ArgAction::Append)
-            .help(repeatable(describe(&f.desc, &f.values, &human(&f.flag))))],
+        "list" => {
+            let (help, value) = named(&f.flag, &f.desc, describe(&f.desc, &f.values, &human(&f.flag)));
+            vec![Arg::new(id)
+                .long(f.flag.clone())
+                .value_name(if f.flag.ends_with("-id") { value } else { "VALUE" })
+                .action(ArgAction::Append)
+                .help(repeatable(help))]
+        }
         "struct" => {
             let keys: Vec<&str> = f.keys.iter().map(|k| k.name.as_str()).collect();
             let example = keys.iter().take(2).map(|k| format!("{k}=...")).collect::<Vec<_>>().join(",");
@@ -444,7 +448,7 @@ fn field(i: usize, f: &Field) -> Vec<Arg> {
                 .long_help(long)]
         }
         kind => {
-            let mut help = describe(&f.desc, &f.values, &human(&f.flag));
+            let (mut help, _) = named(&f.flag, &f.desc, describe(&f.desc, &f.values, &human(&f.flag)));
             if f.required {
                 help.push_str(" [required]");
             }
@@ -476,6 +480,18 @@ fn describe(desc: &str, values: &[String], fallback: &str) -> String {
         out.push_str(&format!(" [values: {}]", values.join(", ")));
     }
     out
+}
+
+/// Says that an argument also takes a name. The second part is the placeholder of its value.
+fn named(flag: &str, description: &str, help: String) -> (String, &'static str) {
+    if names::accepts(flag, description).is_none() {
+        return (help, "LUID");
+    }
+    let help = match help.strip_prefix("LUID ") {
+        Some(rest) => format!("Name or LUID {rest}"),
+        None => help.replacen(" LUID", " name or LUID", 1),
+    };
+    (help, "NAME|LUID")
 }
 
 fn repeatable(help: String) -> String {
