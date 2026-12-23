@@ -7,6 +7,7 @@ use crate::{
     http::{Request, TOKEN_HEADER},
     output,
     session::{env_credentials, Context, Credentials, Session},
+    store,
 };
 use clap::ArgMatches;
 use serde_json::json;
@@ -49,6 +50,11 @@ pub fn login(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
         *v = if ctx.g.dry_run { "***".into() } else { read_secret(k)? };
     }
 
+    let remember = flag(m, "remember");
+    if remember && !has(&c, "pat-name") {
+        return Err(Error::Usage("--remember works only with a personal access token (--pat-name)".into()));
+    }
+
     let saved = ctx.saved()?;
     let site = given("content-url").or_else(|| ctx.g.site.clone()).unwrap_or_default();
     if ctx.g.dry_run {
@@ -65,7 +71,7 @@ pub fn login(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
     if server.starts_with("http://") && !["localhost", "127.0.0.1", "[::1]"].iter().any(|h| server[7..].starts_with(h)) {
         eprintln!("warning: {server} is not encrypted; credentials are sent in the clear");
     }
-    let s = ctx.sign_in(&server, &site, &c)?;
+    let s = ctx.sign_in(&server, &site, &c, remember)?;
     show(ctx, &s)
 }
 
@@ -79,6 +85,7 @@ pub fn logout(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     if sessions.is_empty() {
         return Err(Error::Auth(format!("profile '{}' is not signed in", ctx.g.profile)));
     }
+    let mut left = Vec::new();
     for (name, s) in sessions {
         let url = format!("{}/api/{}/auth/signout", s.server, s.api_version);
         if ctx.g.dry_run {
@@ -88,14 +95,19 @@ pub fn logout(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
         let headers = vec![(TOKEN_HEADER.to_string(), s.token.clone())];
         let sent = ctx.client.send(Request { method: "POST".into(), url, headers, body: None });
         // Forget the token either way; an expired one is as good as signed out.
-        ctx.forget(&name);
+        if let Err(e) = ctx.forget(&name) {
+            left.push(format!("the secret of the token is still stored: {e}"));
+        }
         match sent {
             Ok(r) if r.status < 300 || r.status == 401 => output::done(&format!("signed out of {}", s.server)),
             Ok(r) => eprintln!("warning: {} answered HTTP {}; the saved token was deleted", s.server, r.status),
             Err(e) => eprintln!("warning: {e}; the saved token was deleted"),
         }
     }
-    Ok(())
+    match left.first() {
+        Some(e) => Err(Error::Other(e.clone())),
+        None => Ok(()),
+    }
 }
 
 pub fn switch_site(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
@@ -132,6 +144,10 @@ pub fn status(ctx: &mut Context) -> Result<()> {
 
 /// Describes a session; the token itself is never printed.
 fn show(ctx: &Context, s: &Session) -> Result<()> {
+    let secret = s.remembered.as_ref().map_or(Ok(None), |r| store::get(&r.account));
+    if let Err(e) = &secret {
+        eprintln!("warning: {e}");
+    }
     output::value(
         &ctx.g,
         &json!({
@@ -143,6 +159,7 @@ fn show(ctx: &Context, s: &Session) -> Result<()> {
             "userId": s.user_id,
             "apiVersion": s.api_version,
             "login": s.login,
+            "remembered": matches!(secret, Ok(Some(_))),
         }),
     )
 }

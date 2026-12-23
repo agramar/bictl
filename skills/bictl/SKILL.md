@@ -24,12 +24,16 @@ bictl auth status
   bictl auth login --server https://SERVER --site SITE --pat-name TOKEN-NAME
   ```
 
+  A session lasts 2 hours on Tableau Cloud. For longer or repeated work, mention `--remember`: it keeps the token secret in the
+  credential store of the operating system, and bictl then signs in again by itself. That is the user's decision, so do not
+  add it without asking. `"remembered": true` in the status shows that it is on.
+
 - `"signedIn": false` with a note about the environment is fine: commands sign in with the `TABLEAU_*` variables.
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
 
-- **Older than 0.3.0:** names in place of LUIDs and `bictl datasource query` are missing, before 0.2.0 also `--read-only` and
-  `bictl metadata lineage`. Offer to update with the same instructions.
+- **Older than 0.4.0:** `--remember` is missing, before 0.3.0 also names in place of LUIDs and `bictl datasource query`, before
+  0.2.0 also `--read-only` and `bictl metadata lineage`. Offer to update with the same instructions.
 
 If the task only needs to look things up, add `--read-only` to every command. bictl then refuses anything that may change the
 site, so a wrong guess does no harm.
@@ -114,7 +118,7 @@ job fails. `bictl job get LUID` shows the details later.
 | 0 | Success | |
 | 1 | The server refused, or a job failed | Read the message; it has the HTTP status and the Tableau error code |
 | 2 | Wrong usage, or refused by read-only mode | Read the message and `--help`; do not try variations blindly |
-| 3 | Not signed in, or the session expired | Ask the user to sign in again |
+| 3 | Not signed in, or the session expired | Ask the user to sign in again, see step 1 |
 
 - **403** means that the signed-in user may not do this. Tell the user; do not look for a way around it.
 - **429** means too many requests. Commands that only read already waited and tried again before they fail with it, so do not

@@ -464,19 +464,16 @@ impl Patience {
 }
 
 impl Context<'_> {
-    /// Sends a request, signing in again once if the session has expired and credentials are in the environment. If the server
-    /// limits requests, one that only reads is repeated.
+    /// Sends a request. If the session has expired, this signs in again if it can. If the server limits requests, a request that
+    /// only reads is repeated.
     fn call(&mut self, reads: bool, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
         let mut patience = Patience::default();
-        let mut renewed = false;
+        let mut opened = false;
         loop {
             let s = self.session()?;
             let mut res = self.client.send(make(&s))?;
-            if res.status == 401 && !renewed {
-                renewed = true;
-                if self.renew()?.is_some() {
-                    continue;
-                }
+            if res.status == 401 && self.renewed(&mut opened)? {
+                continue;
             }
             if res.status != 429 {
                 return Ok(res);
