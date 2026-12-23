@@ -187,6 +187,20 @@ bictl metadata query 'query($name: String) { workbooks(filter: {name: $name}) { 
 - Tableau Cloud requires Data Management for this API since October 2026; sites that used it before have until June 2027. On
   Tableau Server, an administrator must turn it on.
 
+### Unused content
+
+`content stale` lists the workbooks and data sources that nobody has opened for a while, the longest unused first:
+
+```sh
+bictl content stale --days 180 -o csv -O unused.csv
+bictl content stale --type workbook --project Finance --days 90 -o table --columns name,owner,lastAccess,size
+```
+
+- It reads the project Admin Insights, so it works only on Tableau Cloud and for users who have access to that project. The
+  data is up to a day or a week old, depending on the settings of the site.
+- Something that nobody opens may still be needed, for example a data source that workbooks read. Check `metadata lineage` and
+  ask the owner before you delete it.
+
 ## AI agents
 
 [`skills/bictl`](skills/bictl/SKILL.md) teaches coding agents to find commands, look up IDs, preview changes and leave

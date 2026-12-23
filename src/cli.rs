@@ -2,7 +2,7 @@
 
 use crate::{
     catalog::{Catalog, Field, FilePart, Operation},
-    complete, metadata, names,
+    complete, metadata, names, stale,
 };
 use clap::{
     builder::{FalseyValueParser, PossibleValuesParser},
@@ -154,10 +154,48 @@ fn extra(group: &str, g: Command) -> Command {
                 .arg(Arg::new("file").value_name("FILE").required(true).help("File to upload"))
                 .arg(chunk_arg()),
         ),
+        "content" => g.subcommand(unused_content()),
         "datasource" => g.subcommands(data_service()),
         "metadata" => g.subcommands(metadata_api()),
         _ => g,
     }
+}
+
+fn unused_content() -> Command {
+    Command::new("stale")
+        .about("List workbooks and data sources that nobody has opened for a while [Tableau Cloud]")
+        .long_about(
+            "List workbooks and data sources that nobody has opened for a while, the longest unused first.\n\nThis reads the data \
+             source Site Content in the project Admin Insights, which only Tableau Cloud has. You need access to the project and \
+             the API Access permission for the data source. Tableau updates it once a day or once a week.\n\nAn item that was never \
+             opened counts from the day it was created. The list says nothing about other uses: subscriptions, or workbooks that \
+             get their data from a data source. Check `bictl metadata lineage` and ask the owner before you delete anything.\n\n\
+             JWT scopes: tableau:content:read, tableau:viz_data_service:read",
+        )
+        .arg(
+            Arg::new("days")
+                .long("days")
+                .value_name("N")
+                .default_value("180")
+                .value_parser(value_parser!(u32).range(1..))
+                .help("Items without use for at least this many days"),
+        )
+        .arg(
+            Arg::new("type")
+                .long("type")
+                .value_name("TYPE")
+                .action(ArgAction::Append)
+                .value_delimiter(',')
+                .value_parser(PossibleValuesParser::new(stale::TYPES.map(|t| t.0)))
+                .help("Only this type; repeatable"),
+        )
+        .arg(
+            Arg::new("project")
+                .long("project")
+                .value_name("NAME")
+                .action(ArgAction::Append)
+                .help("Only items directly in the project with this name; repeatable"),
+        )
 }
 
 fn data_service() -> Vec<Command> {

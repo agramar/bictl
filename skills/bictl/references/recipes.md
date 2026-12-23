@@ -99,7 +99,16 @@ bictl workbook list --all -o csv --columns id,name,project.name,owner.id,updated
 bictl view list --include-usage-statistics --all -o csv --columns id,name,workbook.id,usage.totalViewCount -O views.csv
 bictl datasource list --all -o csv --columns id,name,type,isCertified,updatedAt -O datasources.csv
 bictl content search --terms revenue
+bictl content stale --days 180 -o csv -O unused.csv
+bictl content stale --type workbook --project Finance --days 90 -o csv --columns name,owner,lastAccess,daysUnused,size
 ```
+
+`content stale` lists workbooks and data sources that nobody has opened for that long, the longest unused first. It works only
+on Tableau Cloud, for users who can see the project Admin Insights. A note on standard error says how old the data is.
+
+Unused does not mean unnecessary: workbooks may read a data source that nobody opens itself, and subscriptions send views by
+email. Before you suggest to delete something, check `bictl metadata lineage` and `bictl subscription list`, and let the
+user ask the owner. Content that is only needed once a year looks unused, too.
 
 ## Query a data source
 

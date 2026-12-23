@@ -914,6 +914,87 @@ fn queries_data_sources() {
 }
 
 #[test]
+fn lists_unused_content() {
+    let source = |id: &str, project: &str, url: &str| {
+        format!("<datasource id=\"{id}\" name=\"Site Content\" contentUrl=\"{url}\" updatedAt=\"2026-12-22T03:00:00Z\"><project name=\"{project}\"/></datasource>")
+    };
+    let found = [
+        source(W1, "Finance", "SiteContent_1"),
+        source(D1, "Admin Insights", "SiteContent"),
+        source(V1, "Admin Insights", "SiteContent_2"),
+    ];
+    let mode = Arc::new(Mutex::new(""));
+    let now = mode.clone();
+    let f = Fixture::new(move |r| {
+        let mode = *now.lock().unwrap();
+        Some(match r.path.split('?').next().unwrap() {
+            "/api/3.27/sites/site-1/datasources" if mode == "missing" => xml("<datasources/>"),
+            "/api/3.27/sites/site-1/datasources" => xml(&format!("<datasources>{}</datasources>", found.concat())),
+            "/api/v1/vizql-data-service/query-datasource" if mode == "forbidden" => {
+                Reply(403, vec![], br#"{"errorCode":"403800","message":"API access permission denied."}"#.to_vec())
+            }
+            "/api/v1/vizql-data-service/query-datasource" if mode == "fields" => {
+                Reply(400, vec![], br#"{"errorCode":"400803","message":"Unknown Field: Item LUID."}"#.to_vec())
+            }
+            "/api/v1/vizql-data-service/query-datasource" => {
+                let row = |kind: &str, name: &str, accessed: Value, size: u32| json!({ "type": kind, "name": name, "id": W1, "project": "Finance", "owner": "ana@example.com", "created": "2019-05-01T10:00:00", "accessed": accessed, "size": size });
+                let mut v = json!({ "data": [
+                    row("Workbook", "Old", json!("2020-01-01T00:00:00"), 5),
+                    row("Datasource", "Never", Value::Null, 7),
+                    row("Workbook", "Used", json!("2999-01-01T00:00:00"), 5),
+                    row("Workbook", "Odd", json!("gestern"), 5)
+                ] });
+                if mode == "cut" {
+                    v["error"] = json!({ "errorCode": "500000" });
+                }
+                json(v)
+            }
+            _ => return None,
+        })
+    });
+    f.login();
+    let out = f.run(&["content", "stale", "-o", "csv", "--columns", "type,name,id,lastAccess,neverOpened,size", "--read-only"]);
+    let (shown, notes) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
+    let expected =
+        format!("type,name,id,lastAccess,neverOpened,size\ndatasource,Never,{W1},,true,7\nworkbook,Old,{W1},2020-01-01T00:00:00,false,5\n");
+    assert_eq!((out.status.success(), shown), (true, expected), "{notes}");
+    assert!(notes.contains("1 items are left out") && notes.contains("last updated on 2026-12-22"), "{notes}");
+    let body = sent(f.requests().last().unwrap());
+    assert_eq!(body["datasource"]["datasourceLuid"], D1);
+    assert_eq!(body["query"]["filters"][0]["values"], json!(["Workbook", "Datasource"]));
+    assert_eq!(
+        (&body["query"]["filters"][1]["values"], &body["query"]["filters"][1]["exclude"]),
+        (&json!(["Admin Insights"]), &json!(true))
+    );
+
+    let args = ["content", "stale", "--type", "workbook", "--project", "Finance", "--project", "R&D, new", "--days", "30"];
+    let out = f.run(&args);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("none of these items in a project with the name R&D, new"));
+    let body = sent(f.requests().last().unwrap());
+    assert_eq!(body["query"]["filters"][0]["values"], json!(["Workbook"]));
+    assert_eq!(
+        (&body["query"]["filters"][1]["values"], &body["query"]["filters"][1]["exclude"]),
+        (&json!(["Finance", "R&D, new"]), &json!(false))
+    );
+
+    for (what, text) in [
+        ("missing", "Only Tableau Cloud has it"),
+        ("forbidden", "you need the API Access permission"),
+        ("fields", "bictl datasource fields 55555555"),
+        ("cut", "rows are missing"),
+    ] {
+        *mode.lock().unwrap() = what;
+        let e = f.fails(&["content", "stale"], 1);
+        assert!(e.contains(text), "{what}: {e}");
+    }
+    let count = f.requests().len();
+    f.fails(&["content", "stale", "--days", "0"], 2);
+    let shown = f.ok(&["content", "stale", "--dry-run"]);
+    assert!(shown.starts_with("# DATASOURCE-ID is the LUID of Site Content") && !shown.contains(TOKEN), "{shown}");
+    assert_eq!(f.requests().len(), count);
+}
+
+#[test]
 fn finds_items_by_name() {
     let f = Fixture::new(|r| {
         let item = |kind: &str, id: &str, name: &str, project: &str| {

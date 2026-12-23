@@ -12,6 +12,7 @@ mod output;
 mod query;
 mod redact;
 mod session;
+mod stale;
 mod store;
 mod xml;
 
@@ -56,6 +57,7 @@ fn run(catalog: &Catalog, matches: &clap::ArgMatches) -> Result<()> {
         ("auth", "status") => return auth::status(ctx),
         ("auth", "logout") => return auth::logout(ctx, m),
         ("file-upload", "upload") => return exec::upload_command(ctx, m),
+        ("content", "stale") => return stale::stale(ctx, m),
         ("datasource", "fields") => return query::fields(ctx, m),
         ("datasource", "query") => return query::query(ctx, m),
         ("metadata", "query") => return metadata::query(ctx, m),

@@ -1,6 +1,6 @@
 ---
 name: bictl
-description: Work with Tableau Server or Tableau Cloud from the command line through bictl, an unofficial client for the whole Tableau REST API. Use this skill whenever a task touches a Tableau site - finding, publishing, downloading or deleting workbooks, data sources, views and flows; exporting view data, images or PDFs; refreshing extracts and checking failed jobs; managing users, groups, projects, permissions, schedules, subscriptions, tags, webhooks or Pulse metrics; querying the data of a published data source; or finding lineage with the Metadata API - even if the user only says "our dashboards" or "the Tableau server" and does not name bictl. Not for designing a workbook in Tableau Desktop or writing calculated fields.
+description: Work with Tableau Server or Tableau Cloud from the command line through bictl, an unofficial client for the whole Tableau REST API. Use this skill whenever a task touches a Tableau site - finding, publishing, downloading or deleting workbooks, data sources, views and flows; exporting view data, images or PDFs; refreshing extracts and checking failed jobs; managing users, groups, projects, permissions, schedules, subscriptions, tags, webhooks or Pulse metrics; querying the data of a published data source; finding content that nobody uses; or finding lineage with the Metadata API - even if the user only says "our dashboards" or "the Tableau server" and does not name bictl. Not for designing a workbook in Tableau Desktop or writing calculated fields.
 ---
 
 # bictl
@@ -32,8 +32,8 @@ bictl auth status
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
 
-- **Older than 0.4.0:** `--remember` is missing, before 0.3.0 also names in place of LUIDs and `bictl datasource query`, before
-  0.2.0 also `--read-only` and `bictl metadata lineage`. Offer to update with the same instructions.
+- **Older than 0.4.0:** `--remember` and `bictl content stale` are missing, before 0.3.0 also names in place of LUIDs and
+  `bictl datasource query`, before 0.2.0 also `--read-only` and `bictl metadata lineage`. Offer to update with the same instructions.
 
 If the task only needs to look things up, add `--read-only` to every command. bictl then refuses anything that may change the
 site, so a wrong guess does no harm.
