@@ -33,6 +33,8 @@ bictl auth status
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
 
+- **Older than 0.5.0:** `--site-id` has no effect without `--token`, although `--dry-run` shows it, and `auth status` shows the
+  saved sign-in even if commands use the environment. Offer to update.
 - **Older than 0.4.0:** `--remember` and `bictl content stale` are missing, before 0.3.0 also names in place of LUIDs and
   `bictl datasource query`, before 0.2.0 also `--read-only` and `bictl metadata lineage`. Offer to update with the same instructions.
 
