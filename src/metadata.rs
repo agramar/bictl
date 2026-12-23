@@ -2,7 +2,7 @@
 
 use crate::{
     error::{Error, Result},
-    exec::{flag, many, post_json, read_argument, text},
+    exec::{flag, many, post_json, read_argument, text, Patience},
     names::is_luid,
     output,
     session::{Context, Output},
@@ -44,9 +44,17 @@ impl Answer {
 /// `None` if `--dry-run` showed the request instead.
 fn send(ctx: &mut Context, query: &str, variables: &Map<String, Value>) -> Result<Option<Answer>> {
     let body = json!({ "query": query, "variables": variables });
-    let Some(text) = post_json(ctx, "api/metadata/graphql", &body)? else { return Ok(None) };
-    let mut v: Value = serde_json::from_str(&text)
-        .map_err(|_| Error::Other("the server has no Metadata API at this address, or it is turned off".into()))?;
+    let mut patience = Patience::default();
+    let (text, mut v) = loop {
+        let Some(text) = post_json(ctx, "api/metadata/graphql", &body)? else { return Ok(None) };
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|_| Error::Other("the server has no Metadata API at this address, or it is turned off".into()))?;
+        // This API reports its own limit in a successful response.
+        let limited = v["data"].is_null() && v["errors"].to_string().contains("RATE_EXCEEDED");
+        if !limited || !patience.wait(None) {
+            break (text, v);
+        }
+    };
     let mut errors = Vec::new();
     for e in v["errors"].as_array().into_iter().flatten() {
         let message = e["message"].as_str().unwrap_or("the query failed").trim_end_matches('.');

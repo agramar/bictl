@@ -118,6 +118,9 @@ Things that work everywhere:
 bictl api get '/api/{api-version}/sites/{site-id}/jobs' --param pageSize=10
 ```
 
+If the server limits requests, commands that only read wait and try again for up to a minute. Commands that change something
+are never repeated.
+
 Exit codes: 0 success, 1 error from the server or a failed job, 2 wrong usage or refused by `--read-only`, 3 not signed in.
 
 ### Data of a data source

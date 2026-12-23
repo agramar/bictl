@@ -32,6 +32,8 @@ pub struct Response {
     pub content_type: String,
     pub file_name: Option<String>,
     location: Option<String>,
+    /// Seconds to wait before the next request, if the server says so.
+    pub retry_after: Option<u64>,
     body: ureq::Body,
 }
 
@@ -110,6 +112,7 @@ impl Client {
             content_type: header("content-type").unwrap_or_default(),
             file_name: header("content-disposition").as_deref().and_then(disposition_name),
             location: header("location"),
+            retry_after: header("retry-after").and_then(|v| v.trim().parse().ok()),
             body: res.into_body(),
         };
         if self.verbose {

@@ -116,6 +116,8 @@ job fails. `bictl job get LUID` shows the details later.
 | 3 | Not signed in, or the session expired | Ask the user to sign in again |
 
 - **403** means that the signed-in user may not do this. Tell the user; do not look for a way around it.
+- **429** means too many requests. Commands that only read already waited and tried again before they fail with it, so do not
+  repeat them in a loop. The message says when to try again; ask for more at once (`--all`, filters) instead of item by item.
 - **404** can also mean that the user may not see the item, or that the site is a different one.
 - "Requires API x.y" in `--help`: compare it with `apiVersion` in `bictl auth status`.
 
