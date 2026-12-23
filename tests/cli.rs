@@ -159,7 +159,11 @@ fn serve(stream: TcpStream, log: &Mutex<Vec<Received>>, handler: &Handler) {
         );
         Reply(404, vec![("Content-Type", "application/xml".into())], body.into())
     });
-    let mut out = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+    let mut out = format!("HTTP/1.1 {status} X\r\nConnection: close\r\n");
+    // A handler that announces more than it sends is a connection that breaks.
+    if !headers.iter().any(|(k, _)| *k == "Content-Length") {
+        out.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
     headers.iter().for_each(|(k, v)| out.push_str(&format!("{k}: {v}\r\n")));
     let mut stream = stream;
     let _ = stream.write_all(out.as_bytes()).and_then(|()| stream.write_all(b"\r\n")).and_then(|()| stream.write_all(&body));
@@ -335,6 +339,52 @@ fn downloads_do_not_overwrite_files() {
     f.ok(&["workbook", "download", W1, "-O", "other.twbx"]);
     assert!(f.dir.join("other.twbx").exists());
     assert_eq!(f.run(&["workbook", "download", W1, "-O", "-"]).stdout, b"\0data");
+}
+
+#[test]
+fn a_broken_download_leaves_the_old_file_alone() {
+    let broken = Arc::new(Mutex::new(true));
+    let now = broken.clone();
+    let f = Fixture::new(move |r| {
+        let headers = if *now.lock().unwrap() { vec![("Content-Length", "100".to_string())] } else { vec![] };
+        r.path.ends_with("/content").then(|| Reply(200, headers, b"new".to_vec()))
+    });
+    f.login();
+    let files = || {
+        let names = std::fs::read_dir(&f.dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+        let mut names: Vec<_> = names.filter(|n| n.contains(".twbx")).collect();
+        names.sort();
+        names
+    };
+    std::fs::write(f.dir.join("old.twbx"), b"old copy").unwrap();
+    assert!(f.fails(&["workbook", "download", W1, "-O", "old.twbx"], 1).contains("interrupted"));
+    assert_eq!(std::fs::read(f.dir.join("old.twbx")).unwrap(), b"old copy");
+    // Half a file is not left behind, neither under its own name nor under a temporary one.
+    assert!(f.fails(&["workbook", "download", W1, "-O", "other.twbx"], 1).contains("interrupted"));
+    assert_eq!(files(), ["old.twbx"]);
+
+    *broken.lock().unwrap() = false;
+    f.ok(&["workbook", "download", W1, "-O", "old.twbx"]);
+    assert_eq!((std::fs::read(f.dir.join("old.twbx")).unwrap(), files()), (b"new".to_vec(), vec!["old.twbx".to_string()]));
+}
+
+#[test]
+fn reads_a_whole_private_key_from_standard_input() {
+    let f = Fixture::new(|r| r.path.contains("omain").then(|| json(json!({}))));
+    f.login();
+    let key = "-----BEGIN PRIVATE KEY-----\nAAAA\nBBBB\n-----END PRIVATE KEY-----\n";
+    std::fs::write(f.dir.join("key.pem"), key).unwrap();
+    std::fs::write(f.dir.join("empty.pem"), "").unwrap();
+    let run = |file: &str| {
+        let input = std::fs::File::open(f.dir.join(file)).unwrap();
+        let args = ["custom-domain", "create-settings", "--tls-certificate-private-key", "-"];
+        f.command(&args).stdin(input).output().unwrap()
+    };
+    let out = run("key.pem");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(sent(f.requests().last().unwrap())["tls_certificate_private_key"], key);
+    let count = f.requests().len();
+    assert_eq!((run("empty.pem").status.code(), f.requests().len()), (Some(2), count));
 }
 
 #[test]
@@ -710,6 +760,7 @@ fn read_only_mode_refuses_changes() {
         // A GET request, but it calls the address of the webhook.
         &["webhook", "test", "h1"],
         &["api", "get", "/api/3.27/sites/site-1/webhooks/h1/test"],
+        &["api", "get", "/api/3.27/sites/site-1/webhooks/h1/te%73t"],
         &["api", "delete", "/api/3.27/sites/site-1/workbooks/w1"],
         &["api", "post", "/api/3.27/sites/site-1/projects", "--body", "<tsRequest/>"],
         &["api", "post", "/api/metadata/graphql/../../3.27/auth/signout"],
@@ -717,6 +768,8 @@ fn read_only_mode_refuses_changes() {
         let err = f.fails(&[args, &["--read-only"]].concat(), 2);
         assert!(err.contains("read-only mode is on"), "{args:?}: {err}");
     }
+    // Nothing after # is sent, so this would be the same request.
+    assert!(f.fails(&["api", "get", "/api/3.27/sites/site-1/webhooks/h1/test#x", "--read-only"], 2).contains("%23"));
     assert!(f.requests().is_empty());
 
     f.ok(&["project", "list", "--read-only"]);
@@ -1185,6 +1238,168 @@ fn switches_sites_and_signs_out() {
     assert_eq!(f.requests().last().unwrap().header("x-tableau-auth"), "second");
     assert!(!std::fs::read_to_string(f.dir.join("sessions.json")).unwrap().contains("second"));
     f.fails(&["webhook", "list"], 3);
+}
+
+/// A server with several sites, whose LUIDs contain their names. The token does too.
+fn several_sites() -> Fixture {
+    Fixture::new(|r| {
+        let action = r.path.rsplit('/').next().unwrap();
+        if action == "signin" || action == "switchSite" {
+            let site = r.text().split("contentUrl=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+            return Some(xml(&format!(
+                "<credentials token=\"token-{site}\"><site id=\"id-{site}\" contentUrl=\"{site}\"/><user id=\"user-1\"/></credentials>"
+            )));
+        }
+        (r.path.contains("/sites/")).then(|| xml("<projects/>"))
+    })
+}
+
+/// Runs a command with a personal access token in the environment, and returns its output.
+fn as_robot(f: &Fixture, site: &str, args: &[&str]) -> Output {
+    let mut c = f.command(args);
+    c.env("TABLEAU_SERVER", &f.url).env("TABLEAU_SITE", site).env("TABLEAU_PAT_NAME", "robot").env("TABLEAU_PAT_SECRET", "s");
+    c.output().unwrap()
+}
+
+fn saved_sessions(f: &Fixture) -> Value {
+    serde_json::from_slice(&std::fs::read(f.dir.join("sessions.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn site_id_changes_the_site_of_a_request() {
+    let f = several_sites();
+    f.login();
+    let args = ["site", "update", "--name", "n", "--site-id", "other"];
+    let shown = f.ok(&[&args[..], &["--dry-run"]].concat());
+    f.ok(&args);
+    let last = f.requests().pop().unwrap();
+    assert_eq!((last.method.as_str(), last.path.as_str()), ("PUT", "/api/3.27/sites/other"));
+    assert!(shown.starts_with(&format!("PUT {}{}\n", f.url, last.path)), "{shown}");
+    assert!(as_robot(&f, "sales", &["project", "list", "--site-id", "other"]).status.success());
+    assert_eq!(f.requests().pop().unwrap().path, "/api/3.27/sites/other/projects");
+    // Only for this command.
+    f.ok(&["project", "list"]);
+    assert_eq!(f.requests().pop().unwrap().path, "/api/3.27/sites/id-sales/projects");
+}
+
+#[test]
+fn switching_sites_needs_a_saved_sign_in() {
+    let f = several_sites();
+    f.login();
+    let before = saved_sessions(&f);
+    let switch = ["auth", "switch-site", "--content-url", "other"];
+    assert!(f.fails(&[&switch[..], &["--token", "given"]].concat(), 2).contains("--profile"));
+    assert_eq!(as_robot(&f, "sales", &switch).status.code(), Some(2));
+    assert!(f.requests().is_empty() && saved_sessions(&f) == before);
+
+    // The environment decides about the site, also after the saved sign-in has moved.
+    assert!(as_robot(&f, "sales", &[&switch[..], &["--profile", "default"]].concat()).status.success());
+    assert_eq!(saved_sessions(&f)["profiles"]["default"]["site"], "other");
+    assert!(as_robot(&f, "sales", &["project", "list"]).status.success());
+    assert_eq!(f.requests().pop().unwrap().path, "/api/3.27/sites/id-sales/projects");
+}
+
+#[test]
+fn ignores_a_session_that_an_older_version_moved_to_another_site() {
+    let f = several_sites();
+    let slot = format!("env pat:robot {} sales", f.url);
+    let session = json!({ "server": f.url, "site": "other", "api_version": "3.27", "token": "token-other", "site_id": "id-other", "user_id": "u", "login": "pat:robot" });
+    std::fs::write(f.dir.join("sessions.json"), json!({ "profiles": { slot: session } }).to_string()).unwrap();
+    assert!(as_robot(&f, "sales", &["project", "list"]).status.success());
+    assert_eq!(f.requests().pop().unwrap().path, "/api/3.27/sites/id-sales/projects");
+}
+
+#[test]
+fn signing_in_again_keeps_the_site() {
+    let f = several_sites();
+    let again = ["auth", "login", "--pat-name", "ci", "--pat-secret", "s"];
+    let site = |more: &[&str]| {
+        let shown: Value = serde_json::from_str(&f.ok(&[&again[..], more].concat())).unwrap();
+        shown["site"].as_str().unwrap().to_string()
+    };
+    f.login();
+    assert_eq!(site(&[]), "sales");
+    assert!(f.ok(&[&again[..], &["--dry-run"]].concat()).contains("contentUrl=\"sales\""));
+    assert_eq!(site(&["--site", ""]), "");
+    assert_eq!(site(&["--content-url", "sales"]), "sales");
+    // The name of a site means nothing on another server.
+    let other = several_sites();
+    assert_eq!(site(&["--server", &other.url]), "");
+}
+
+#[test]
+fn the_status_shows_what_commands_use() {
+    let f = several_sites();
+    f.login();
+    let status = || -> Value { serde_json::from_slice(&as_robot(&f, "other", &["auth", "status"]).stdout).unwrap() };
+    let v = status();
+    assert_eq!((&v["signedIn"], &v["login"], &v["site"]), (&json!(false), &json!("pat:robot"), &json!("other")));
+    // The preview knows as much, and nothing of the saved sign-in.
+    let shown = as_robot(&f, "other", &["project", "list", "--dry-run"]).stdout;
+    assert!(String::from_utf8(shown).unwrap().contains("/sites/SITE-ID/projects"));
+
+    assert!(as_robot(&f, "other", &["project", "list"]).status.success());
+    let v = status();
+    assert_eq!((&v["signedIn"], &v["login"], &v["siteId"]), (&json!(true), &json!("pat:robot"), &json!("id-other")));
+    assert!(v["note"].as_str().unwrap().contains("environment") && !v.to_string().contains("token-other"));
+    let shown = as_robot(&f, "other", &["project", "list", "--dry-run"]).stdout;
+    assert!(String::from_utf8(shown).unwrap().contains("/sites/id-other/projects"));
+
+    let v: Value = serde_json::from_str(&f.ok(&["auth", "status", "--token", "given"])).unwrap();
+    assert!(v["signedIn"] == false && v["note"].as_str().unwrap().contains("--token") && !v.to_string().contains("given"), "{v}");
+    let v: Value = serde_json::from_str(&f.ok(&["auth", "status"])).unwrap();
+    assert_eq!((&v["login"], &v["site"]), (&json!("pat:ci"), &json!("sales")));
+}
+
+#[test]
+fn an_api_version_for_one_command_is_not_saved() {
+    let f = several_sites();
+    assert!(as_robot(&f, "sales", &["project", "list", "--api-version", "3.5"]).status.success());
+    assert_eq!(f.requests().pop().unwrap().path, "/api/3.5/sites/id-sales/projects");
+    assert!(as_robot(&f, "sales", &["project", "list"]).status.success());
+    assert_eq!(f.requests().pop().unwrap().path, "/api/3.27/sites/id-sales/projects");
+    f.login();
+    f.ok(&["auth", "switch-site", "--content-url", "other", "--api-version", "3.5"]);
+    assert_eq!(saved_sessions(&f)["profiles"]["default"]["api_version"], "3.27");
+}
+
+#[test]
+fn old_sessions_from_the_environment_are_forgotten() {
+    let f = several_sites();
+    f.login();
+    let run = |jwt: &str| {
+        let out = f.command(&["project", "list", "--server", &f.url]).env("TABLEAU_JWT", jwt).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+    run("first");
+    run("second");
+    let mut all = saved_sessions(&f);
+    assert_eq!(all["profiles"].as_object().unwrap().len(), 3);
+    for s in all["profiles"].as_object_mut().unwrap().values_mut() {
+        s["opened"] = json!(s["opened"].as_u64().unwrap() - 25 * 60 * 60);
+    }
+    std::fs::write(f.dir.join("sessions.json"), all.to_string()).unwrap();
+    run("third");
+    let left = saved_sessions(&f);
+    let names: Vec<_> = left["profiles"].as_object().unwrap().keys().collect();
+    // A saved sign-in stays, whatever its age.
+    assert!(names.len() == 2 && names.contains(&&"default".to_string()), "{names:?}");
+}
+
+#[test]
+fn lists_without_values_keep_their_shape() {
+    let f = Fixture::new(|r| match r.path.rsplit('/').next().unwrap() {
+        "projects" => {
+            Some(xml("<projects><project id=\"1\" description=\"x\"/><project id=\"2\"/><project id=\"3\"/></projects>"))
+        }
+        "workbooks" => Some(xml("<pagination pageNumber=\"1\" pageSize=\"100\" totalAvailable=\"0\"/><workbooks/>")),
+        _ => None,
+    });
+    f.login();
+    assert_eq!(f.ok(&["project", "list", "-o", "csv", "--columns", "description"]), "description\nx\n\"\"\n\"\"\n");
+    let v: Value = serde_json::from_str(&f.ok(&["workbook", "list"])).unwrap();
+    assert_eq!(v["workbooks"], json!({ "workbook": [] }));
+    assert_eq!(f.ok(&["workbook", "list", "-o", "table"]), "(none)\n");
 }
 
 #[test]

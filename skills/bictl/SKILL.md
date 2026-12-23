@@ -28,7 +28,8 @@ bictl auth status
   credential store of the operating system, and bictl then signs in again by itself. That is the user's decision, so do not
   add it without asking. `"remembered": true` in the status shows that it is on.
 
-- `"signedIn": false` with a note about the environment is fine: commands sign in with the `TABLEAU_*` variables.
+- **A note about the environment** is fine, also with `"signedIn": false`: commands sign in with the `TABLEAU_*` variables and
+  not with a saved sign-in.
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
 
@@ -78,7 +79,8 @@ Filters are `FIELD:OPERATOR:VALUE` (`eq`, `in`, `gt`, `gte`, `lt`, `lte`, `has`)
 ## 4. Read the output
 
 - The default is JSON. A list is nested under its plural and singular name: `.workbooks.workbook[]`, `.users.user[]`,
-  `.projects.project[]`. It is always an array, also with one item or none.
+  `.projects.project[]`. It is always an array, also with one item or none. Lists inside an item may be missing, so write
+  `.tags.tag[]?` for those.
 - **A list command returns one page (100 items) without a warning.** Use `--all` for every page. Only JSON shows the total,
   in `pagination.totalAvailable`; from CSV you cannot tell that items are missing.
 - **Read lists as `-o csv --columns a,b.c`.** JSON repeats every field name for every item, so a list with a few columns is

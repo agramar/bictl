@@ -4,7 +4,7 @@ use crate::{
     body::{self, Builder, Grants},
     catalog::{Format, Operation},
     error::{Error, Result},
-    http::{encode, encode_query, multipart, uuid, Part, Payload, Request, Response, TOKEN_HEADER},
+    http::{decode as decode_percent, encode, encode_query, multipart, uuid, Part, Payload, Request, Response, TOKEN_HEADER},
     names::{self, Names},
     output,
     redact::redact,
@@ -14,7 +14,7 @@ use clap::ArgMatches;
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
-    fs::File,
+    fs::{File, OpenOptions, Permissions},
     io::{IsTerminal, Read, Write},
     path::Path,
     time::Duration,
@@ -66,10 +66,24 @@ fn guard(ctx: &Context, command: &str, reads: bool) -> Result<()> {
 
 /// The same decision for `bictl api`, where only the method and the path are known.
 fn only_reads(method: &str, path: &str) -> bool {
-    let path = path.split('?').next().unwrap_or_default().trim_matches('/');
+    let path = path.split(['?', '#']).next().unwrap_or_default().trim_matches('/');
     match method {
-        // Testing a webhook is a GET request, but it calls the address of the webhook.
-        "GET" => !(path.contains("/webhooks/") && path.ends_with("/test")),
+        "GET" => {
+            // Another spelling may be the same path for the server.
+            let mut plain = path.to_string();
+            loop {
+                let next = decode_percent(&plain);
+                if next == plain {
+                    break;
+                }
+                plain = next;
+            }
+            let plain = plain.to_lowercase();
+            let parts = plain.split(['/', '\\']).map(|p| p.split([';', '?', '#']).next().unwrap_or_default().trim());
+            let parts: Vec<&str> = parts.filter(|p| !p.is_empty() && *p != ".").collect();
+            // Testing a webhook is a GET request, but it calls the address of the webhook.
+            !(parts.contains(&"..") || parts.contains(&"webhooks") && parts.last() == Some(&"test"))
+        }
         "POST" => READING_PATHS.contains(&path),
         _ => false,
     }
@@ -305,6 +319,7 @@ impl<'a> Plan<'a> {
                 _ => {
                     let v = match text(m, &id) {
                         Some(_) if dry && f.secret => "***".into(),
+                        Some("-") if f.secret && f.takes_file() => read_document(&f.flag)?,
                         Some("-") if f.secret => read_secret(&f.flag)?,
                         Some(v) if f.takes_file() => read_argument(v)?,
                         Some(v) => names.get(&f.flag, v),
@@ -635,29 +650,56 @@ fn save(ctx: &Context, op: &Operation, plan: &Plan, mut res: Response) -> Result
         None => name.into(),
     };
     let chosen = ctx.g.yes || ctx.g.out_file.as_deref().is_some_and(|p| Path::new(p) == path);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true);
-    if chosen {
-        options.create(true).truncate(true);
-    } else {
-        options.create_new(true);
-    }
-    let mut file = options.open(&path).map_err(|e| {
-        Error::Other(match e.kind() {
-            std::io::ErrorKind::AlreadyExists => {
-                format!("{} exists; use --yes to replace it or --out-file for another name", path.display())
-            }
-            _ => format!("{}: {e}", path.display()),
-        })
-    })?;
-    let bytes = std::io::copy(&mut res.reader(), &mut file).map_err(|e| {
-        let _ = std::fs::remove_file(&path);
-        Error::Other(format!("the download was interrupted: {e}"))
-    })?;
+    let fail = |e: std::io::Error| Error::Other(format!("{}: {e}", path.display()));
+    let old = std::fs::metadata(&path).ok();
+    let bytes = match old {
+        Some(_) if !chosen => {
+            return Err(Error::Other(format!(
+                "{} exists; use --yes to replace it or --out-file for another name",
+                path.display()
+            )))
+        }
+        Some(old) if old.is_file() => replace(&path, old.permissions(), &mut res)?,
+        // A device or a pipe.
+        Some(_) => download(&mut res, &mut OpenOptions::new().write(true).open(&path).map_err(fail)?)?,
+        None => {
+            let mut file =
+                OpenOptions::new().write(true).create_new(!chosen).create(true).truncate(true).open(&path).map_err(fail)?;
+            download(&mut res, &mut file).inspect_err(|_| {
+                let _ = std::fs::remove_file(&path);
+            })?
+        }
+    };
     let saved = json!({ "file": path.to_string_lossy(), "bytes": bytes });
     // --out-file names the download itself, so the report always goes to standard output.
     println!("{}", serde_json::to_string_pretty(&saved)?);
     Ok(())
+}
+
+fn download(res: &mut Response, file: &mut File) -> Result<u64> {
+    std::io::copy(&mut res.reader(), file).map_err(|e| Error::Other(format!("the download was interrupted: {e}")))
+}
+
+/// Puts a download in the place of a file, which stays as it is until everything has arrived.
+fn replace(path: &Path, permissions: Permissions, res: &mut Response) -> Result<u64> {
+    let fail = |e: std::io::Error| Error::Other(format!("{}: {e}", path.display()));
+    // A file that must not be changed is not replaced either.
+    drop(OpenOptions::new().write(true).open(path).map_err(fail)?);
+    // The target of a link, not the link.
+    let path = std::fs::canonicalize(path).map_err(fail)?;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let part = path.with_file_name(format!(".{name}.{}.part", std::process::id()));
+    let result = File::create(&part).map_err(|e| Error::Other(format!("{}: {e}", part.display()))).and_then(|mut file| {
+        let bytes = download(res, &mut file)?;
+        file.set_permissions(permissions).map_err(fail)?;
+        drop(file);
+        // Some places allow changes to a file but not a new one with its name.
+        std::fs::rename(&part, &path).or_else(|_| std::fs::copy(&part, &path).map(|_| ())).map_err(fail)?;
+        Ok(bytes)
+    });
+    // After a rename, there is nothing left to delete.
+    let _ = std::fs::remove_file(&part);
+    result
 }
 
 fn fetch_all(ctx: &mut Context, plan: &mut Plan) -> Result<Value> {
@@ -763,6 +805,11 @@ pub fn api(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     if path.contains("://") {
         return Err(Error::Usage("PATH is a path on the signed-in server, not a URL".into()));
     }
+    if path.contains('#') {
+        return Err(Error::Usage(
+            "PATH must not contain #, because nothing after it is sent; write %23 for the character".into(),
+        ));
+    }
     let reads = only_reads(&method, path);
     guard(ctx, &format!("api {method} {path}"), reads)?;
     let body = text(m, "body").map(read_argument).transpose()?;
@@ -854,9 +901,35 @@ pub fn read_secret(label: &str) -> Result<String> {
     Ok(s.trim_end_matches(['\r', '\n']).into())
 }
 
+/// Reads a secret of several lines, such as a private key. A terminal shows what is typed or pasted, so it has to be a pipe.
+fn read_document(flag: &str) -> Result<String> {
+    if std::io::stdin().is_terminal() {
+        return Err(Error::Usage(format!("--{flag} -: send the text through a pipe, or name its file with --{flag} @FILE")));
+    }
+    let text = read_argument("-")?;
+    if text.trim().is_empty() {
+        return Err(Error::Usage(format!("--{flag} -: standard input is empty")));
+    }
+    Ok(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_only_mode_knows_every_spelling_of_a_webhook_test() {
+        let base = "/api/3.27/sites/s/webhooks/h";
+        for path in ["/test", "/test/", "/TEST", "/te%73t", "/te%2573t", "/test#x", "/test?x", "/test;x", "/./test/.", "%2Ftest"]
+        {
+            assert!(!only_reads("GET", &format!("{base}{path}")), "{path}");
+        }
+        assert!(!only_reads("GET", &format!("{base}/test/x/..")) && !only_reads("GET", "/api/3.27/sites/s/Webhooks/h/test"));
+        for path in [base, "/api/3.27/sites/s/workbooks", "/api/3.27/sites/s/projects?filter=name:eq:test", "/api/x/50%25/test"] {
+            assert!(only_reads("GET", path), "{path}");
+        }
+        assert!(only_reads("POST", "/api/metadata/graphql") && !only_reads("POST", "/api/metadata/graphq%6C"));
+    }
 
     #[test]
     fn waits_longer_each_time_but_not_forever() {

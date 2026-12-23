@@ -522,7 +522,9 @@ fn field(i: usize, f: &Field) -> Vec<Arg> {
             if f.required {
                 help.push_str(" [required]");
             }
-            if f.secret {
+            if f.secret && f.takes_file() {
+                help.push_str(" (- reads standard input)");
+            } else if f.secret {
                 help.push_str(" (- reads it from the terminal or standard input)");
             } else if f.takes_file() && !help.contains("@FILE") {
                 help.push_str(" (@FILE reads a file)");

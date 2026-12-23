@@ -27,7 +27,8 @@ pub fn value(g: &Globals, v: &Value) -> Result<()> {
         (Output::Table, v) => table(v, &g.columns),
         (Output::Csv, v) => csv(v, &g.columns),
     };
-    write(g, (text.trim_end_matches('\n').to_string() + "\n").as_bytes())
+    // Only one line break is removed: in CSV, the last rows may be empty.
+    write(g, (text.strip_suffix('\n').unwrap_or(&text).to_string() + "\n").as_bytes())
 }
 
 /// Confirms a successful request without content, but only to a person.
@@ -138,7 +139,11 @@ fn csv(v: &Value, wanted: &[String]) -> String {
             s.to_string()
         }
     };
-    let line = |cells: Vec<&str>| cells.into_iter().map(quote).collect::<Vec<_>>().join(",") + "\n";
+    let line = |cells: Vec<&str>| match cells[..] {
+        // Many programs skip a line without anything in it.
+        [""] => "\"\"\n".to_string(),
+        _ => cells.into_iter().map(quote).collect::<Vec<_>>().join(",") + "\n",
+    };
     let mut out = line(cols.iter().map(String::as_str).collect());
     for r in &rows {
         out.push_str(&line(cols.iter().map(|c| cell(r, c)).collect()));
@@ -255,6 +260,12 @@ mod tests {
     }
 
     #[test]
+    fn csv_keeps_rows_without_a_value() {
+        assert_eq!(csv(&list(), &["showTabs".into()]), "showTabs\n\"\"\ntrue\n");
+        assert_eq!(csv(&json!([{ "a": "x" }, {}, {}]), &["a".into()]), "a\nx\n\"\"\n\"\"\n");
+    }
+
+    #[test]
     fn tables_align_wide_characters() {
         let t = table(&list(), &["name".into(), "id".into()]);
         assert_eq!(t, "name    id\n------  --\n매출    1\na, \"b\"  2\n");
@@ -271,6 +282,8 @@ mod tests {
         let v = json!({ "pagination": { "totalAvailable": 0 }, "workbooks": {} });
         assert_eq!(table(&v, &[]), "(none)");
         assert_eq!(csv(&v, &["id".into()]), "id\n");
+        let v = json!({ "workbooks": { "workbook": [] } });
+        assert_eq!((table(&v, &[]), csv(&v, &["id".into()])), ("(none)".into(), "id\n".into()));
     }
 
     #[test]

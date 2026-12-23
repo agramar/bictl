@@ -63,7 +63,8 @@ bictl auth login --server https://10ax.online.tableau.com --site mysite --pat-na
 
 The command asks for the token secret. `--username` and `--jwt` (connected apps, or `--uat` for unified access tokens)
 work too. The session token is saved in `%APPDATA%\bictl\sessions.json` or `~/.config/bictl/sessions.json`; passwords and
-secrets are never written to this file. `--profile NAME` keeps several sign-ins side by side.
+secrets are never written to this file. `--profile NAME` keeps several sign-ins side by side. When you sign in again, you can
+leave out `--server` and `--site` to use the saved ones.
 
 A session ends after 2 hours on Tableau Cloud and by default after 4 hours on Tableau Server. Add `--remember` to stay
 signed in: the token secret is then kept in the credential store of the operating system, and `bictl` signs in again when the
@@ -92,6 +93,8 @@ expires:
 | `TABLEAU_PROFILE`, `TABLEAU_API_VERSION`, `TABLEAU_CONFIG_DIR` | Profile, REST API version, directory of the session file |
 
 `--token` comes first, then a profile named with `--profile`, then credentials in the environment, then the default profile.
+`bictl auth status` shows what the next command will use. `bictl auth switch-site` moves only a saved sign-in. For
+credentials in the environment, choose the site with `--site` or `TABLEAU_SITE`; a token stays on its site.
 Proxies are taken from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`.
 
 ## Use

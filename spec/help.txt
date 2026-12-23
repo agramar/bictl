@@ -75,10 +75,10 @@
   pat-secret: Personal access token secret (env: TABLEAU_PAT_SECRET)
   jwt: JSON web token of a connected app or unified access token (env: TABLEAU_JWT)
   uat: The JSON web token is a unified access token
-  content-url: Content URL of the site to sign in to; empty for the default site. Same as --site.
+  content-url: Content URL of the site to sign in to; empty for the default site. Same as --site. Without it, the site of the saved sign-in is used if the server is the same.
   impersonate-user-id: LUID of the user to act as; for server administrators who sign in with a password
 [auth logout] Sign out and forget the saved session
-[auth switch-site] Move the current session to another site
+[auth switch-site] Move the saved sign-in to another site
   content-url: Content URL of the site to move to; empty for the default site
 [auth list-tokens] List the personal access tokens of a user
 [auth revoke-token] Revoke a personal access token
