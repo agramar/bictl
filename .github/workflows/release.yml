@@ -71,4 +71,9 @@ jobs:
           cd dist
           sha256sum bictl-* > SHA256SUMS
           cat SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" bictl-* SHA256SUMS --verify-tag --generate-notes -R "$GITHUB_REPOSITORY"
+          # The release already exists if somebody created it on the website.
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" bictl-* SHA256SUMS --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" bictl-* SHA256SUMS --verify-tag --generate-notes -R "$GITHUB_REPOSITORY"
+          fi

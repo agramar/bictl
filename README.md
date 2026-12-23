@@ -38,6 +38,9 @@ You can also download an archive from the releases page, or build the program wi
 cargo install --locked --git https://github.com/agramar/bictl bictl
 ```
 
+On Windows, this needs the Visual Studio build tools. With the self-contained toolchain from [Develop](#develop), clone the
+repository and run `cargo install --locked --path .` in it instead.
+
 The programs are not signed. If you download an archive with a browser, macOS blocks the program until you run
 `xattr -d com.apple.quarantine bictl`, and Windows may ask before it starts.
 
