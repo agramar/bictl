@@ -28,7 +28,8 @@ bictl auth status
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`).
 
-- **Older than 0.2.0:** `--read-only` and `bictl metadata lineage` are missing. Offer to update with the same instructions.
+- **Older than 0.3.0:** names in place of LUIDs and `bictl datasource query` are missing, before 0.2.0 also `--read-only` and
+  `bictl metadata lineage`. Offer to update with the same instructions.
 
 If the task only needs to look things up, add `--read-only` to every command. bictl then refuses anything that may change the
 site, so a wrong guess does no harm.
