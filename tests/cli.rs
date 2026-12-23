@@ -818,6 +818,60 @@ fn finds_items_by_name() {
 }
 
 #[test]
+fn waits_when_the_server_limits_requests() {
+    let limit = |after: Option<&str>| {
+        let body = "<tsResponse><error code=\"429000\"><summary>Too Many Requests</summary><detail>Slow down.</detail></error></tsResponse>";
+        let headers = after.map(|a| ("Retry-After", a.to_string())).into_iter();
+        Reply(429, headers.chain([("Content-Type", "application/xml".into())]).collect(), body.into())
+    };
+    let seen = Mutex::new(std::collections::HashMap::<String, u32>::new());
+    let f = Fixture::new(move |r| {
+        let mut seen = seen.lock().unwrap();
+        let count = seen.entry(r.path.clone()).or_default();
+        *count += 1;
+        let first = *count == 1;
+        Some(match r.path.as_str() {
+            p if p.contains("/projects?") => {
+                let page = if p.contains("pageNumber=2") { 2 } else { 1 };
+                if first && page == 2 {
+                    return Some(limit(Some("1")));
+                }
+                xml(&format!(
+                    "<pagination pageNumber=\"{page}\" pageSize=\"1\" totalAvailable=\"2\"/><projects><project id=\"p{page}\"/></projects>"
+                ))
+            }
+            // Without the header, the pause is chosen here.
+            p if p.ends_with("/jobs") && first => limit(None),
+            p if p.ends_with("/jobs") => xml("<backgroundJobs/>"),
+            "/api/metadata/graphql" if first => json(
+                json!({ "data": null, "errors": [{ "message": "Rate exceeded", "extensions": { "code": "RATE_EXCEEDED" } }] }),
+            ),
+            "/api/metadata/graphql" => json(json!({ "data": { "flows": [] } })),
+            p if p.ends_with("/webhooks") => limit(Some("1800")),
+            p if p.ends_with("/refresh") => limit(Some("1")),
+            _ => return None,
+        })
+    });
+    f.login();
+    let retries = |out: &std::process::Output| String::from_utf8_lossy(&out.stderr).matches("trying again in 1 s").count();
+
+    let out = f.run(&["project", "list", "--all", "-o", "csv"]);
+    assert_eq!((String::from_utf8_lossy(&out.stdout).as_ref(), retries(&out)), ("id\np1\np2\n", 1));
+    let out = f.run(&["job", "list"]);
+    assert_eq!((out.status.code(), retries(&out)), (Some(0), 1));
+    let out = f.run(&["metadata", "query", "{ flows { name } }"]);
+    assert_eq!((out.status.code(), retries(&out)), (Some(0), 1));
+
+    // Too long to wait for, and a command that changes something is sent only once.
+    let count = f.requests().len();
+    let err = f.fails(&["webhook", "list"], 1);
+    assert!(err.contains("Too Many Requests: Slow down - try again in 30 minutes (HTTP 429, code 429000)"), "{err}");
+    let err = f.fails(&["workbook", "refresh", W1], 1);
+    assert!(err.contains("try again in 1 s"), "{err}");
+    assert_eq!(f.requests().len(), count + 2);
+}
+
+#[test]
 fn the_token_stays_on_the_server() {
     let other = Fixture::new(|_| Some(json(json!({ "ok": true }))));
     let target = format!("{}/moved", other.url);

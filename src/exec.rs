@@ -106,7 +106,7 @@ pub fn run(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
         let v = fetch_all(ctx, &mut plan)?;
         return output::value(&ctx.g, &v);
     }
-    let res = ctx.call(&|s| plan.request(s))?;
+    let res = ctx.call(op.reads, &|s| plan.request(s))?;
     if flag(m, "wait") {
         let mut res = res;
         let v = parse(&mut res)?;
@@ -433,22 +433,76 @@ impl Upload {
     }
 }
 
+/// Waits between attempts, but not forever.
+#[derive(Default)]
+pub struct Patience {
+    attempts: u32,
+    waited: u64,
+}
+
+impl Patience {
+    const ATTEMPTS: u32 = 5;
+    const SECONDS: u64 = 60;
+
+    /// Waits as long as the server asks for, or a little longer each time. `false` if that takes too long.
+    pub fn wait(&mut self, asked: Option<u64>) -> bool {
+        let Some(pause) = self.next(asked) else { return false };
+        eprintln!("the server limits requests; trying again in {pause} s");
+        std::thread::sleep(std::time::Duration::from_secs(pause));
+        true
+    }
+
+    fn next(&mut self, asked: Option<u64>) -> Option<u64> {
+        let pause = asked.unwrap_or(1 << self.attempts).max(1);
+        if self.attempts >= Self::ATTEMPTS || pause > Self::SECONDS - self.waited {
+            return None;
+        }
+        self.attempts += 1;
+        self.waited += pause;
+        Some(pause)
+    }
+}
+
 impl Context<'_> {
-    /// Sends a request, signing in again once if the session has expired and credentials are in the environment.
-    fn call(&mut self, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
-        let s = self.session()?;
-        let res = self.client.send(make(&s))?;
-        if res.status == 401 {
-            if let Some(s) = self.renew()? {
-                return self.client.send(make(&s));
+    /// Sends a request, signing in again once if the session has expired and credentials are in the environment. If the server
+    /// limits requests, one that only reads is repeated.
+    fn call(&mut self, reads: bool, make: &dyn Fn(&Session) -> Request) -> Result<Response> {
+        let mut patience = Patience::default();
+        let mut renewed = false;
+        loop {
+            let s = self.session()?;
+            let mut res = self.client.send(make(&s))?;
+            if res.status == 401 && !renewed {
+                renewed = true;
+                if self.renew()?.is_some() {
+                    continue;
+                }
+            }
+            if res.status != 429 {
+                return Ok(res);
+            }
+            if !reads || !patience.wait(res.retry_after) {
+                let mut error = api_error(429, &res.text()?);
+                if let Error::Api { detail, .. } = &mut error {
+                    let hint = match res.retry_after {
+                        Some(s) if s >= 120 => format!("try again in {} minutes", s.div_ceil(60)),
+                        Some(s) => format!("try again in {s} s"),
+                        None => "try again later".into(),
+                    };
+                    *detail = [detail.trim_end_matches('.'), &hint]
+                        .into_iter()
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" - ");
+                }
+                return Err(error);
             }
         }
-        Ok(res)
     }
 
     /// A request to one of the XML methods of the site.
     pub fn site_request(&mut self, method: &str, path: &str, body: Option<Payload>) -> Result<Value> {
-        let mut res = self.call(&|s| Request {
+        let mut res = self.call(method == "GET", &|s| Request {
             method: method.into(),
             url: format!("{}/api/{}/sites/{}/{path}", s.server, s.api_version, s.site_id),
             headers: vec![("Accept".into(), "application/xml".into()), (TOKEN_HEADER.into(), s.token.clone())],
@@ -472,7 +526,7 @@ pub fn post_json(ctx: &mut Context, path: &str, body: &Value) -> Result<Option<S
         output::write(&ctx.g, (notes(ctx) + &show_request(&make(&s), &redact(&body), true)).as_bytes())?;
         return Ok(None);
     }
-    let mut res = ctx.call(&make)?;
+    let mut res = ctx.call(true, &make)?;
     let text = res.text()?;
     if res.status >= 300 {
         return Err(api_error(res.status, &text));
@@ -618,7 +672,7 @@ fn fetch_all(ctx: &mut Context, plan: &mut Plan) -> Result<Value> {
     let mut all = Value::Null;
     let mut page: u64 = 1;
     loop {
-        let mut res = ctx.call(&|s| plan.request(s))?;
+        let mut res = ctx.call(plan.op.reads, &|s| plan.request(s))?;
         let v = parse(&mut res)?;
         let number = |p: &str| v.pointer(p).and_then(|n| n.as_u64().or_else(|| n.as_str()?.parse().ok()));
         let next = match key.as_str() {
@@ -712,7 +766,8 @@ pub fn api(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
     if path.contains("://") {
         return Err(Error::Usage("PATH is a path on the signed-in server, not a URL".into()));
     }
-    guard(ctx, &format!("api {method} {path}"), only_reads(&method, path))?;
+    let reads = only_reads(&method, path);
+    guard(ctx, &format!("api {method} {path}"), reads)?;
     let body = text(m, "body").map(read_argument).transpose()?;
     let guess = |b: &String| if b.trim_start().starts_with('<') { "application/xml" } else { "application/json" };
     let content_type = text(m, "content-type").or_else(|| body.as_ref().map(guess)).unwrap_or_default().to_string();
@@ -737,7 +792,7 @@ pub fn api(ctx: &mut Context, m: &ArgMatches) -> Result<()> {
         let s = ctx.session()?;
         return output::write(&ctx.g, show_request(&make(&s), &redact(body.as_deref().unwrap_or_default()), true).as_bytes());
     }
-    let mut res = ctx.call(&make)?;
+    let mut res = ctx.call(reads, &make)?;
     if res.status >= 300 {
         return Err(api_error(res.status, &res.text()?));
     }
@@ -805,6 +860,19 @@ pub fn read_secret(label: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn waits_longer_each_time_but_not_forever() {
+        let all = |asked: Option<u64>| {
+            let mut p = Patience::default();
+            std::iter::from_fn(|| p.next(asked)).collect::<Vec<_>>()
+        };
+        assert_eq!(all(None), [1, 2, 4, 8, 16]);
+        assert_eq!(all(Some(0)), [1, 1, 1, 1, 1]);
+        assert_eq!(all(Some(25)), [25, 25]);
+        assert!(all(Some(61)).is_empty());
+        assert!(all(Some(u64::MAX)).is_empty());
+    }
     use crate::{
         catalog::{Catalog, Field},
         cli,
