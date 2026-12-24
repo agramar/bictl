@@ -1,5 +1,7 @@
 # bictl: unofficial CLI compatible with Tableau
 
+English | [한국어](README.ko.md)
+
 A command-line client that works with Tableau Server and Tableau Cloud through the Tableau REST API.
 
 `bictl` has a command for every method in the
@@ -263,9 +265,11 @@ rustup default stable-x86_64-pc-windows-gnullvm
 - A POST request that only reads needs the directive `reads` there, or `--read-only` refuses it.
 - `spec/help.txt` has the help texts. Write them in your own words: text from the Tableau documentation is not licensed for
   redistribution.
+- Translations such as `README.ko.md` follow `README.md`. Change them together: the tests fail if the headings, the code or
+  the links differ.
 
-`cargo xtask` turns both into `src/data/catalog.json`. It fails when a method has no command or a command no summary, so a
-new API version shows up as a list of commands to add.
+`cargo xtask` turns the two `spec` files into `src/data/catalog.json`. It fails when a method has no command or a command no
+summary, so a new API version shows up as a list of commands to add.
 
 To release, set the version in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, commit, and push a tag such as
 `v0.1.0`. GitHub Actions builds the archives and publishes the release.
