@@ -846,6 +846,8 @@ fn readmes() -> Vec<(String, String)> {
     names.into_iter().map(|n| (n.clone(), std::fs::read_to_string(dir.join(n)).unwrap())).collect()
 }
 
+const WEBSITE: &str = "https://agramar.github.io/bictl/";
+
 /// The parts of a README that do not depend on its language.
 #[derive(Default)]
 struct Outline {
@@ -880,6 +882,8 @@ fn outline(text: &str) -> Outline {
             match target.strip_prefix('#') {
                 Some(anchor) => out.links.insert(anchor.into()),
                 None if target.starts_with("README.") => out.readmes.insert(target.into()),
+                // Each language can have a page of its own.
+                None if target.starts_with(WEBSITE) => out.inline.insert(WEBSITE.into()),
                 None => out.inline.insert(target.into()),
             };
         }
@@ -908,9 +912,49 @@ fn translations_follow_the_readme() {
     }
 }
 
-/// The commands that the website tells people to type.
+/// The directories and texts of the pages of the website: the English one, whose directory is empty, and its translations.
+fn website() -> Vec<(String, String)> {
+    let site = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("site");
+    let read = |dir: &str| std::fs::read_to_string(site.join(dir).join("index.html")).unwrap().replace('\r', "");
+    let entries = std::fs::read_dir(&site).unwrap().map(|e| e.unwrap()).filter(|e| e.path().is_dir());
+    let mut dirs: Vec<_> = entries.map(|e| format!("{}/", e.file_name().to_string_lossy())).collect();
+    dirs.sort();
+    [String::new()].into_iter().chain(dirs).map(|d| (d.clone(), read(&d))).collect()
+}
+
+#[test]
+fn translations_follow_the_website() {
+    let pages = website();
+    assert!(pages.len() > 1);
+    let language = |dir: &str| if dir.is_empty() { "en".to_string() } else { dir.trim_end_matches('/').to_string() };
+    for (dir, page) in &pages {
+        let all = |of: &'static str, start: &str, end: &str| -> Vec<String> {
+            let page = &pages.iter().find(|(d, _)| if of == "english" { d.is_empty() } else { d == dir }).unwrap().1;
+            page.split(start).skip(1).map(|p| p.split_once(end).unwrap().0.into()).collect()
+        };
+        for (start, end) in [("<kbd>", "</pre>"), (" id=\"", "\"")] {
+            assert_eq!(all("this", start, end), all("english", start, end), "site/{dir}index.html differs from site/index.html");
+        }
+        let code = |of| all(of, "<code>", "</code>").into_iter().collect::<BTreeSet<_>>();
+        assert_eq!(code("this"), code("english"), "site/{dir}index.html differs from site/index.html");
+
+        assert!(page.contains(&format!("<html lang=\"{}\">", language(dir))), "language of site/{dir}index.html");
+        for (other, _) in &pages {
+            let lang = language(other);
+            let alternate = format!("<link rel=\"alternate\" hreflang=\"{lang}\" href=\"{WEBSITE}{other}\">");
+            let up = if dir.is_empty() { "" } else { "../" };
+            let link = format!("href=\"{up}{other}\" lang=\"{lang}\" hreflang=\"{lang}\"");
+            assert!(
+                page.contains(&alternate) && (dir == other || page.contains(&link)),
+                "site/{dir}index.html has no link to {lang}"
+            );
+        }
+    }
+}
+
+/// The commands that the website tells people to type, which are the same in every language.
 fn website_commands() -> Vec<String> {
-    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/site/index.html")).unwrap();
+    let page = website().remove(0).1;
     let commands = page.split("<kbd>").skip(1).map(|p| p.split_once("</kbd>").unwrap().0);
     // Options are in elements of their own.
     let commands = commands.map(|c| c.split('<').map(|s| s.split_once('>').map_or(s, |(_, text)| text)).collect::<String>());

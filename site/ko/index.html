@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>bictl: Tableau와 호환되는 비공식 CLI</title>
+<meta name="description" content="Tableau REST API로 Tableau Server와 Tableau Cloud를 다루는 비공식 오픈 소스 명령줄 클라이언트입니다.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="bictl: Tableau와 호환되는 비공식 CLI">
+<meta property="og:description" content="Tableau Server와 Tableau Cloud에서 쓸 수 있는 비공식 오픈 소스 명령줄 클라이언트입니다.">
+<meta property="og:url" content="https://agramar.github.io/bictl/ko/">
+<link rel="canonical" href="https://agramar.github.io/bictl/ko/">
+<link rel="alternate" hreflang="en" href="https://agramar.github.io/bictl/">
+<link rel="alternate" hreflang="ko" href="https://agramar.github.io/bictl/ko/">
+<link rel="alternate" hreflang="x-default" href="https://agramar.github.io/bictl/">
+<script src="../language.js"></script>
+<link rel="icon" href="../icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../style.css">
+<script src="../copy.js" defer data-copy="복사" data-copied="복사됨" data-failed="실패"></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+
+<header class="band hero">
+  <nav aria-label="주 메뉴">
+    <a href="#install">설치</a>
+    <a href="#examples">예시</a>
+    <a href="#safety">안전 기능</a>
+    <a href="#agents">AI 에이전트</a>
+    <a class="end" href="../" lang="en" hreflang="en">English</a>
+    <a href="https://github.com/agramar/bictl">GitHub</a>
+  </nav>
+  <div class="split">
+    <div>
+      <h1>bictl</h1>
+      <p class="lead">Tableau Server와 Tableau Cloud에서 쓸 수 있는 비공식 명령줄 클라이언트입니다.</p>
+      <p>Tableau REST API 참조 문서의 모든 메서드에 해당하는 명령이 있고, “어젯밤에 뭐가 실패했지?” 같은 일상적인 질문에 한 줄로 답합니다.</p>
+      <p class="actions"><a class="button" href="#install">설치하기</a> <a href="https://github.com/agramar/bictl/blob/main/README.ko.md">문서 읽기</a></p>
+      <p class="notice">독립적인 오픈 소스 프로젝트입니다. Salesforce나 Tableau와 제휴 관계가 없으며, 두 회사의 후원이나 보증을 받지 않습니다.</p>
+    </div>
+    <figure>
+      <figcaption>어떤 작업이 왜 실패했을까?</figcaption>
+<pre tabindex="0" role="group" aria-label="예시: 실패한 작업"><kbd>bictl job failures <span>-o</span> table <span>--columns</span> name,type,endedAt,reason</kbd>
+<samp>name           type        endedAt               reason
+-------------  ----------  --------------------  -------------------------
+Monthly Sales  workbook    2026-12-24T02:14:09Z  Login failed for user etl
+Clean Orders   flow        2026-12-24T01:40:52Z  Column Region is missing
+Inventory      datasource  2026-12-23T22:05:31Z  Connection timed out</samp></pre>
+    </figure>
+  </div>
+</header>
+
+<main id="main">
+<section class="band" id="install" aria-labelledby="install-title">
+  <h2 id="install-title">설치</h2>
+  <div class="columns">
+    <div>
+      <h3>macOS와 Linux</h3>
+<pre class="copy" tabindex="0" role="group" aria-label="macOS와 Linux용 명령"><kbd>curl <span>-fsSL</span> https://raw.githubusercontent.com/agramar/bictl/main/install/install.sh | sh</kbd></pre>
+    </div>
+    <div>
+      <h3>Windows(PowerShell)</h3>
+<pre class="copy" tabindex="0" role="group" aria-label="Windows용 명령"><kbd>irm https://raw.githubusercontent.com/agramar/bictl/main/install/install.ps1 | iex</kbd></pre>
+    </div>
+  </div>
+  <p>스크립트는 프로그램 파일 하나를 내려받아 SHA-256 체크섬을 비교합니다. 관리자 권한은 필요 없습니다. 업데이트하려면 다시
+  실행하세요. <a href="https://github.com/agramar/bictl/blob/main/README.ko.md#설치">다른 설치 방법</a>은 README에 있습니다.</p>
+  <h3>로그인</h3>
+<pre class="copy" tabindex="0" role="group" aria-label="로그인 명령"><kbd>bictl auth login <span>--server</span> https://10ax.online.tableau.com <span>--site</span> mysite <span>--pat-name</span> my-token</kbd></pre>
+  <p>서버 주소와 사이트, 개인용 액세스 토큰의 이름을 자신의 것으로 바꾸세요. 명령을 실행하면 토큰 암호를 물어봅니다. 암호는
+  저장하지 않으며, <code>--remember</code>를 추가했을 때만 운영 체제의 자격 증명 저장소에 보관합니다.</p>
+</section>
+
+<section class="band tint" id="examples" aria-labelledby="examples-title">
+  <h2 id="examples-title">이런 질문에 답합니다</h2>
+  <p>가짜 데이터로 bictl을 실제로 실행한 결과입니다. 프로그램의 출력과 메시지는 영어로 나옵니다. <code>-o table</code>을 빼면
+  JSON이 나오고, 스프레드시트에서 열려면 <code>-o csv</code>를 쓰세요.</p>
+  <div class="examples">
+    <figure>
+      <figcaption>지역별 매출은 얼마일까?</figcaption>
+      <p>게시된 데이터 원본의 행을 뷰 없이 읽습니다.</p>
+<pre tabindex="0" role="group" aria-label="예시: 데이터 원본의 데이터"><kbd>bictl datasource query Orders <span>--fields</span> 'Region,SUM(Sales) AS Total' <span>--sort</span> 'Total:desc' <span>-o</span> table</kbd>
+<samp>Region   Total
+-------  ------
+West     725458
+East     678781
+Central  501240
+South    391722</samp></pre>
+    </figure>
+    <figure>
+      <figcaption>이 테이블을 바꾸면 무엇이 영향을 받을까?</figcaption>
+      <p>테이블, 데이터 원본, 흐름, 통합 문서가 무엇으로 만들어졌고 어디에 쓰이는지 보여 줍니다.</p>
+<pre tabindex="0" role="group" aria-label="예시: 테이블의 계보"><kbd>bictl metadata lineage table orders <span>-o</span> table <span>--columns</span> direction,type,name,project</kbd>
+<samp>direction   type        name           project
+----------  ----------  -------------  -------
+downstream  workbook    Monthly Sales  Finance
+downstream  workbook    Returns        Service
+downstream  datasource  Orders         Finance
+downstream  flow        Clean Orders   Finance</samp></pre>
+    </figure>
+    <figure class="wide">
+      <figcaption>이제 아무도 쓰지 않는 콘텐츠는?</figcaption>
+      <p>한동안 아무도 열지 않은 통합 문서와 데이터 원본을 보여 줍니다. Tableau Cloud에서만, 관리자 인사이트(Admin Insights)에
+      액세스할 수 있는 사용자가 쓸 수 있습니다.</p>
+<pre tabindex="0" role="group" aria-label="예시: 사용하지 않는 콘텐츠"><kbd>bictl content stale <span>--days</span> 180 <span>-o</span> table <span>--columns</span> type,name,owner,lastAccess,daysUnused</kbd>
+<samp>type        name         owner            lastAccess           daysUnused
+----------  -----------  ---------------  -------------------  ----------
+workbook    Budget 2024  ana@example.com  2025-01-31T09:12:00  692
+datasource  Old Orders   li@example.com   2025-11-03T15:40:00  416
+workbook    Trade Fair   sam@example.com  2026-04-17T08:05:00  251</samp></pre>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="safety" aria-labelledby="safety-title">
+  <h2 id="safety-title">스크립트에서도 안전하게</h2>
+  <div class="examples">
+    <figure>
+      <figcaption>보내기 전에 요청 확인하기</figcaption>
+      <p><code>--dry-run</code>은 모든 명령에서 쓸 수 있고, 토큰과 비밀번호, 키를 가려서 보여 줍니다.</p>
+<pre class="wrap" tabindex="0" role="group" aria-label="예시: 요청 미리 보기"><kbd>bictl user add <span>--name</span> ana@example.com <span>--site-role</span> Explorer <span>--dry-run</span></kbd>
+<samp>POST https://tableau.example.com/api/3.30/sites/site-1/users
+Accept: application/xml
+X-Tableau-Auth: ***
+Content-Type: application/xml
+
+&lt;tsRequest&gt;&lt;user name="ana@example.com" siteRole="Explorer"/&gt;&lt;/tsRequest&gt;</samp></pre>
+    </figure>
+    <figure>
+      <figcaption>모든 변경 거부하기</figcaption>
+      <p><code>--read-only</code>는 무언가를 바꿀 수 있는 명령을 모두 거부합니다. 항상 켜 두려면 <code>BICTL_READ_ONLY=1</code>을 설정하세요.</p>
+<pre class="wrap" tabindex="0" role="group" aria-label="예시: 읽기 전용 모드"><kbd>bictl workbook delete 'Monthly Sales' <span>--read-only</span></kbd>
+<samp>error: read-only mode is on (--read-only or BICTL_READ_ONLY), so `bictl workbook delete` was not sent; --dry-run shows the request</samp></pre>
+    </figure>
+  </div>
+  <ul class="columns">
+    <li><strong>먼저 물어봅니다.</strong> 삭제하거나 덮어쓰는 명령은 확인을 받습니다. 스크립트에서는 <code>--yes</code>를 써야
+    합니다.</li>
+    <li><strong>결과까지 알려 줍니다.</strong> <code>--wait</code>를 쓰면 새로 고침이 끝날 때까지 기다리고, 새로 고침이 실패하면 명령도
+    실패합니다. 스크립트는 종료 코드로 확인할 수 있습니다.</li>
+  </ul>
+</section>
+
+<section class="band tint" id="agents" aria-labelledby="agents-title">
+  <h2 id="agents-title">AI 에이전트와 함께</h2>
+  <p>명령을 찾고, ID를 조회하고, 변경 내용을 미리 보고, 비밀번호 입력은 사용자에게 맡기는 방법을 코딩 에이전트에게 알려 주는 스킬이
+  있습니다. Claude Code에서는 플러그인으로 설치하세요.</p>
+<pre class="copy" tabindex="0" role="group" aria-label="Claude Code용 명령"><kbd>/plugin install bictl <span>--marketplace</span> agramar/bictl</kbd></pre>
+  <p>다른 에이전트에서는 <a href="https://github.com/agramar/bictl/tree/main/skills/bictl">같은 파일</a>을 쓰면 됩니다. 에이전트는
+  로그인한 사용자가 할 수 있는 일을 모두 할 수 있고, <code>--read-only</code>를 뺄 수도 있습니다. 작업에 필요한 만큼의 권한만 있는
+  사용자나 토큰을 주세요.</p>
+</section>
+
+<section class="band" id="more" aria-labelledby="more-title">
+  <h2 id="more-title">더 보기</h2>
+  <ul class="columns links">
+    <li><a href="https://github.com/agramar/bictl/blob/main/README.ko.md">README</a> 전체 문서</li>
+    <li><a href="https://github.com/agramar/bictl/releases">릴리스</a> 다운로드와 변경 내용(영어)</li>
+    <li><a href="https://github.com/agramar/bictl/blob/main/SECURITY.md">보안</a> 취약점을 알리는 방법(영어)</li>
+    <li><a href="https://github.com/agramar/bictl/blob/main/LICENSE">라이선스</a> MIT, 자유롭게 쓰고 고칠 수 있습니다</li>
+  </ul>
+</section>
+</main>
+
+<footer class="band">
+  <p>bictl은 독립적인 오픈 소스 프로젝트입니다. Salesforce나 Tableau와 제휴 관계가 없으며, 두 회사의 후원이나 보증을 받지 않습니다.
+  Tableau는 Salesforce, Inc.의 상표이며, 여기서는 bictl이 무엇과 호환되는지 설명할 때만 사용합니다. 자세한 내용은
+  <a href="https://github.com/agramar/bictl/blob/main/NOTICE.md">고지 사항(영어)</a>에 있습니다.</p>
+</footer>
+</body>
+</html>

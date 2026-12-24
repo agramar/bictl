@@ -268,7 +268,8 @@ rustup default stable-x86_64-pc-windows-gnullvm
   redistribution.
 - Translations such as `README.ko.md` follow `README.md`. Change them together: the tests fail if the headings, the code or
   the links differ.
-- `site` is the website. GitHub Actions publishes it when it changes on `main`, and the tests run the commands on it.
+- `site` is the website, with translations such as `site/ko`. GitHub Actions publishes it when it changes on `main`. The tests
+  run the commands on it and fail if the examples of a translation differ.
 
 `cargo xtask` turns the two `spec` files into `src/data/catalog.json`. It fails when a method has no command or a command no
 summary, so a new API version shows up as a list of commands to add.

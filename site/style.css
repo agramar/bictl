@@ -24,6 +24,8 @@
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 1rem; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { margin: 0; background: var(--page); color: var(--text); font: 1.0625rem/1.55 system-ui, sans-serif; }
+/* Korean text breaks between words, not between syllables. */
+:lang(ko) { word-break: keep-all; }
 
 .band { padding: clamp(2rem, 5vw, 4.5rem) max(5vw, 1rem, calc((100vw - 75rem) / 2)); }
 .tint { background: var(--tint); }
