@@ -143,6 +143,18 @@ fn extra(group: &str, g: Command) -> Command {
                              for each computer: on Tableau Cloud, a sign-in ends the previous session of the same token.",
                         ),
                 )
+                // The global option, but here it is saved.
+                .arg(
+                    Arg::new("g:read-only")
+                        .long("read-only")
+                        .action(ArgAction::SetTrue)
+                        .help("Make this profile read-only: commands that use it refuse to change something")
+                        .long_help(
+                            "Make this profile read-only: commands that use it refuse to change something, as with --read-only on \
+                             each of them.\n\nSigning in again without this option turns it off. It prevents mistakes, but it is not \
+                             a lock. It does not apply to commands that use --token or credentials in the environment.",
+                        ),
+                )
             })
             .mut_subcommand("logout", |c| {
                 c.arg(Arg::new("all").long("all").action(ArgAction::SetTrue).help("Sign out of every saved session"))

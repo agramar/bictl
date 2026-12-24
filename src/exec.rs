@@ -56,12 +56,17 @@ struct Plan<'a> {
 
 /// Stops a command that may change something in read-only mode. `--dry-run` sends nothing, so it stays possible.
 fn guard(ctx: &Context, command: &str, reads: bool) -> Result<()> {
-    if reads || !ctx.g.read_only || ctx.g.dry_run {
+    if reads || ctx.g.dry_run {
         return Ok(());
     }
-    Err(Error::Usage(format!(
-        "read-only mode is on (--read-only or BICTL_READ_ONLY), so `bictl {command}` was not sent; --dry-run shows the request"
-    )))
+    let source = if ctx.g.read_only {
+        "--read-only or BICTL_READ_ONLY".to_string()
+    } else if ctx.profile_is_read_only()? {
+        format!("profile '{}'", ctx.g.profile)
+    } else {
+        return Ok(());
+    };
+    Err(Error::Usage(format!("read-only mode is on ({source}), so `bictl {command}` was not sent; --dry-run shows the request")))
 }
 
 /// The same decision for `bictl api`, where only the method and the path are known.

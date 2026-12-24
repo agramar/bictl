@@ -32,8 +32,10 @@ bictl auth status
   not with a saved sign-in.
 - **Signed in:** `server` and `site` in the output tell where commands will act. Compare them with what the user wants before
   you change anything; people often keep a production and a test site as separate profiles (`--profile NAME`). `bictl auth list`
-  shows them all.
+  shows them all. With `"readOnly": true`, commands refuse every change.
 
+- **Older than 0.7.0:** `auth login --read-only` does not make the profile read-only, and the output has no `readOnly`. Do not
+  rely on it; add `--read-only` to every command.
 - **Older than 0.6.0:** `bictl job failures`, `bictl auth list`, `--wait-timeout` and paths such as `Finance/Monthly Sales` are
   missing, and a list ends after its first page without a warning. Offer to update.
 - **Older than 0.5.0:** `--site-id` has no effect without `--token`, although `--dry-run` shows it, and `auth status` shows the
@@ -42,7 +44,8 @@ bictl auth status
   `bictl datasource query`, before 0.2.0 also `--read-only` and `bictl metadata lineage`. Offer to update with the same instructions.
 
 If the task only needs to look things up, add `--read-only` to every command. bictl then refuses anything that may change the
-site, so a wrong guess does no harm.
+site, so a wrong guess does no harm. If the user wants to protect a profile for good, for example the one of a production site,
+mention `bictl auth login --read-only`, which saves this with the profile.
 
 ## 2. Find the command
 
@@ -116,8 +119,9 @@ The site is shared, and most changes take effect for everybody at once.
 `permission replace` and `permission replace-default` remove every rule that is not in the request. To add a rule, use
 `add-permissions` of the content type.
 
-If a command fails with "read-only mode is on" and you did not add `--read-only`, the user set `BICTL_READ_ONLY` on purpose.
-Do not unset it or go around it with other tools. Say what you wanted to change and let the user decide.
+If a command fails with "read-only mode is on" and you did not add `--read-only`, the user set `BICTL_READ_ONLY` or made the
+profile read-only on purpose. Do not turn it off, sign in again, or go around it with another profile or other tools. Say what
+you wanted to change and let the user decide.
 
 ## 6. Wait for jobs and handle errors
 
