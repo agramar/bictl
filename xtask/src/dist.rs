@@ -30,8 +30,11 @@ pub fn run(root: &Path) -> Result<()> {
     }
     fs::create_dir_all(&dir)?;
     fs::copy(&program, dir.join(program.file_name().ok_or("the program has no name")?))?;
-    for file in ["LICENSE", "NOTICE.md", "README.md"] {
-        fs::copy(root.join(file), dir.join(file))?;
+    // README.md and its translations link to each other.
+    let names = fs::read_dir(root)?.map(|e| Ok(e?.file_name())).collect::<Result<Vec<_>>>()?;
+    let readmes = names.into_iter().filter(|n| n.to_str().is_some_and(|n| n.starts_with("README.") && n.ends_with(".md")));
+    for file in ["LICENSE", "NOTICE.md"].into_iter().map(Into::into).chain(readmes) {
+        fs::copy(root.join(&file), dir.join(&file))?;
     }
     fs::write(dir.join("THIRD-PARTY-LICENSES.txt"), licenses::third_party(root, PACKAGE, &host()?)?)?;
     fs::write(dir.join("RUST-LICENSES.html"), licenses::rust()?)?;

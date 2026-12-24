@@ -2,6 +2,7 @@
 
 use serde_json::{json, Value};
 use std::{
+    collections::BTreeSet,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
     path::PathBuf,
@@ -836,6 +837,77 @@ fn words(line: &str) -> Vec<String> {
     out
 }
 
+/// The names and texts of README.md, which comes first, and of its translations, such as README.ko.md.
+fn readmes() -> Vec<(String, String)> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let names = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned());
+    let mut names: Vec<_> = names.filter(|n| n.starts_with("README.") && n.ends_with(".md")).collect();
+    names.sort_by_key(|n| (n != "README.md", n.clone()));
+    names.into_iter().map(|n| (n.clone(), std::fs::read_to_string(dir.join(n)).unwrap())).collect()
+}
+
+/// The parts of a README that do not depend on its language.
+#[derive(Default)]
+struct Outline {
+    /// The code blocks and the levels of the headings, in their order.
+    blocks: Vec<String>,
+    /// The code in the text, and the links to other files and pages except the READMEs.
+    inline: BTreeSet<String>,
+    /// The links to a heading, and the anchors that GitHub gives to the headings.
+    links: BTreeSet<String>,
+    anchors: BTreeSet<String>,
+    /// The READMEs that it links to.
+    readmes: BTreeSet<String>,
+}
+
+fn outline(text: &str) -> Outline {
+    let (mut out, mut code) = (Outline::default(), false);
+    for line in text.lines() {
+        let fence = line.starts_with("```");
+        if fence || code {
+            code ^= fence;
+            out.blocks.push(line.into());
+            continue;
+        }
+        if line.starts_with('#') {
+            let (level, title) = line.split_once(' ').unwrap();
+            out.blocks.push(level.into());
+            let title = title.to_lowercase().replace(' ', "-");
+            out.anchors.insert(title.chars().filter(|c| c.is_alphanumeric() || "-_".contains(*c)).collect());
+        }
+        out.inline.extend(line.split('`').skip(1).step_by(2).map(Into::into));
+        for target in line.split("](").skip(1).filter_map(|l| l.split(')').next()) {
+            match target.strip_prefix('#') {
+                Some(anchor) => out.links.insert(anchor.into()),
+                None if target.starts_with("README.") => out.readmes.insert(target.into()),
+                None => out.inline.insert(target.into()),
+            };
+        }
+    }
+    out
+}
+
+#[test]
+fn translations_follow_the_readme() {
+    let docs = readmes();
+    assert!(docs.len() > 1 && docs[0].0 == "README.md");
+    let english = outline(&docs[0].1);
+    for (name, text) in &docs {
+        let found = outline(text);
+        for (a, b) in found.blocks.iter().zip(&english.blocks) {
+            assert_eq!(a, b, "{name} differs from README.md");
+        }
+        assert_eq!(found.blocks.len(), english.blocks.len(), "{name} has more or fewer headings or lines of code than README.md");
+        let differs: Vec<_> = found.inline.symmetric_difference(&english.inline).collect();
+        assert!(differs.is_empty(), "only in one of {name} and README.md: {differs:?}");
+        let broken: Vec<_> = found.links.difference(&found.anchors).collect();
+        assert!(broken.is_empty(), "{name} has no headings for {broken:?}");
+        for (other, _) in docs.iter().filter(|(n, _)| n != name) {
+            assert!(found.readmes.contains(other), "{name} does not link to {other}");
+        }
+    }
+}
+
 #[test]
 fn documented_examples_are_valid() {
     let f = Fixture::new(|_| None);
@@ -845,13 +917,15 @@ fn documented_examples_are_valid() {
     std::fs::write(f.dir.join("spec.json"), "{}").unwrap();
     std::fs::write(f.dir.join("query.graphql"), "{ workbooks { name } }").unwrap();
     std::fs::write(f.dir.join("query.json"), r#"{"fields":[]}"#).unwrap();
-    let docs = [
-        include_str!("../README.md"),
-        include_str!("../skills/bictl/SKILL.md"),
-        include_str!("../skills/bictl/references/recipes.md"),
-    ];
+    let mut docs = readmes();
+    for text in [include_str!("../skills/bictl/SKILL.md"), include_str!("../skills/bictl/references/recipes.md")] {
+        docs.push((String::new(), text.into()));
+    }
+    // Translations repeat the examples, and once is enough.
+    let lines: BTreeSet<_> =
+        docs.iter().flat_map(|(_, d)| d.lines()).map(str::trim).filter(|l| l.starts_with("bictl ")).collect();
     let mut seen = 0;
-    for line in docs.iter().flat_map(|d| d.lines()).map(str::trim).filter(|l| l.starts_with("bictl ")) {
+    for line in lines {
         let args = words(line);
         let args: Vec<&str> = args[1..].iter().map(String::as_str).collect();
         // Signing in asks for a secret, and the status needs a sign-in.
