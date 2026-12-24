@@ -3,6 +3,7 @@
 English | [한국어](README.ko.md)
 
 A command-line client that works with Tableau Server and Tableau Cloud through the Tableau REST API.
+The [website](https://agramar.github.io/bictl/) shows what it looks like in use.
 
 `bictl` has a command for every method in the
 [Tableau REST API reference](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref.htm)
@@ -267,6 +268,7 @@ rustup default stable-x86_64-pc-windows-gnullvm
   redistribution.
 - Translations such as `README.ko.md` follow `README.md`. Change them together: the tests fail if the headings, the code or
   the links differ.
+- `site` is the website. GitHub Actions publishes it when it changes on `main`, and the tests run the commands on it.
 
 `cargo xtask` turns the two `spec` files into `src/data/catalog.json`. It fails when a method has no command or a command no
 summary, so a new API version shows up as a list of commands to add.

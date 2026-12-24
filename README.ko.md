@@ -2,7 +2,8 @@
 
 [English](README.md) | 한국어
 
-Tableau REST API로 Tableau Server와 Tableau Cloud를 다루는 명령줄 클라이언트입니다.
+Tableau REST API로 Tableau Server와 Tableau Cloud를 다루는 명령줄 클라이언트입니다. 실제로 쓰는 모습은
+[웹사이트](https://agramar.github.io/bictl/)에서 볼 수 있습니다.
 
 `bictl`에는 [Tableau REST API 참조 문서](https://help.tableau.com/current/api/rest_api/en-us/REST/rest_api_ref.htm)의 모든
 메서드에 해당하는 명령이 있습니다(API 3.30 기준 메서드 510개, 명령 513개). 요청은 참조 문서와 그 OpenAPI 문서, XML 스키마에서
@@ -264,6 +265,7 @@ rustup default stable-x86_64-pc-windows-gnullvm
 - 읽기만 하는 POST 요청에는 이 파일에 `reads` 지시문이 있어야 합니다. 없으면 `--read-only`가 그 요청을 거부합니다.
 - `spec/help.txt`에는 도움말이 있습니다. 직접 쓴 문장으로 작성하세요. Tableau 문서의 글은 재배포가 허용되지 않습니다.
 - `README.ko.md` 같은 번역은 `README.md`를 따릅니다. 둘을 함께 고치세요. 제목 구조, 코드, 링크가 다르면 테스트가 실패합니다.
+- `site`는 웹사이트입니다. `main`에서 바뀌면 GitHub Actions가 게시하고, 페이지에 나오는 명령은 테스트가 실행해 봅니다.
 
 `cargo xtask`는 앞의 두 `spec` 파일로 `src/data/catalog.json`을 만듭니다. 명령이 없는 메서드나 요약이 없는 명령이 있으면 실패하므로, 새
 API 버전이 나오면 추가해야 할 명령의 목록을 알 수 있습니다.

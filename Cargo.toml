@@ -5,10 +5,11 @@ edition = "2021"
 rust-version = "1.89"
 description = "Unofficial command-line client compatible with the Tableau REST API"
 license = "MIT"
+homepage = "https://agramar.github.io/bictl/"
 repository = "https://github.com/agramar/bictl"
 keywords = ["tableau", "tableau-server", "tableau-cloud", "rest-api", "bi"]
 categories = ["command-line-utilities"]
-exclude = [".github/", "install/"]
+exclude = [".github/", "install/", "site/"]
 readme = "README.md"
 
 [[bin]]

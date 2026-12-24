@@ -908,6 +908,29 @@ fn translations_follow_the_readme() {
     }
 }
 
+/// The commands that the website tells people to type.
+fn website_commands() -> Vec<String> {
+    let page = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/site/index.html")).unwrap();
+    let commands = page.split("<kbd>").skip(1).map(|p| p.split_once("</kbd>").unwrap().0);
+    // Options are in elements of their own.
+    let commands = commands.map(|c| c.split('<').map(|s| s.split_once('>').map_or(s, |(_, text)| text)).collect::<String>());
+    commands.map(|c| c.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")).collect()
+}
+
+#[test]
+fn the_website_installs_like_the_readme() {
+    let readme = outline(&readmes()[0].1).blocks;
+    // documented_examples_are_valid runs the commands of bictl itself, except for the sign-in.
+    let commands = website_commands();
+    for c in commands.iter().filter(|c| !c.starts_with("bictl ") || c.starts_with("bictl auth ")) {
+        assert!(readme.contains(c), "not in README.md: {c}");
+    }
+    for start in ["curl ", "irm ", "/plugin "] {
+        let line = readme.iter().find(|l| l.starts_with(start)).unwrap();
+        assert!(commands.contains(line), "not on the website: {line}");
+    }
+}
+
 #[test]
 fn documented_examples_are_valid() {
     let f = Fixture::new(|_| None);
@@ -921,6 +944,7 @@ fn documented_examples_are_valid() {
     for text in [include_str!("../skills/bictl/SKILL.md"), include_str!("../skills/bictl/references/recipes.md")] {
         docs.push((String::new(), text.into()));
     }
+    docs.push((String::new(), website_commands().join("\n")));
     // Translations repeat the examples, and once is enough.
     let lines: BTreeSet<_> =
         docs.iter().flat_map(|(_, d)| d.lines()).map(str::trim).filter(|l| l.starts_with("bictl ")).collect();
