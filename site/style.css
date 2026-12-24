@@ -1,0 +1,99 @@
+:root {
+  --page: #fff;
+  --tint: #fbf0f4;
+  --text: #2a141d;
+  --link: #9c1246;
+  --hero: #9c1246;
+  --code: #f3dfe7;
+  --screen: #210c15;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #170b10;
+    --tint: #211017;
+    --text: #f3e6eb;
+    --link: #ff9dbb;
+    --hero: #640c2e;
+    --code: #3a1c28;
+    --screen: #0c0508;
+  }
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-padding-top: 1rem; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1.0625rem/1.55 system-ui, sans-serif; }
+
+.band { padding: clamp(2rem, 5vw, 4.5rem) max(5vw, 1rem, calc((100vw - 75rem) / 2)); }
+.tint { background: var(--tint); }
+
+h1, h2, h3, figcaption { line-height: 1.15; text-wrap: balance; }
+h1 { margin: 0; font: 700 clamp(3.5rem, 9vw, 6.5rem)/1 var(--mono); letter-spacing: -.05em; }
+h2 { margin: 0 0 1.5rem; font-size: clamp(1.75rem, 4vw, 2.5rem); }
+h3, figcaption { margin: 0 0 .5rem; font-size: 1.25rem; font-weight: 650; }
+p { max-width: 44rem; margin: 0 0 1rem; }
+p + h3 { margin-top: 2rem; }
+figure { margin: 0; }
+
+a { color: var(--link); text-underline-offset: .2em; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
+
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 1; padding: .75rem 1rem; background: var(--page); }
+.skip:focus { top: 1rem; }
+
+/* The first screen */
+.hero { padding-top: 1rem; background: var(--hero); color: #fff; }
+.hero a, .hero :focus-visible { color: #fff; outline-color: #fff; }
+nav { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: clamp(1.5rem, 5vw, 4rem); }
+nav a { padding: .625rem 0; text-decoration: none; }
+nav a:hover { text-decoration: underline; }
+nav .end { margin-left: auto; }
+.lead { margin-top: 1.25rem; font-size: clamp(1.25rem, 2.5vw, 1.5rem); line-height: 1.35; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.5rem; margin: 1.5rem 0; }
+.hero .button { padding: .75rem 1.5rem; border-radius: .5rem; background: #fff; color: #7d0d37; font-weight: 650; text-decoration: none; }
+.hero .button:hover { background: #ffe3ec; }
+.split { display: grid; gap: 2.5rem 3.5rem; align-items: center; }
+.notice { margin: 0; padding-top: 1rem; border-top: 1px solid #ffffff80; font-size: 1rem; }
+
+/* Commands and their output */
+code { padding: .1em .3em; border-radius: .25rem; background: var(--code); font: .9em var(--mono); white-space: nowrap; }
+pre { margin: 0 0 1rem; padding: 1.125rem 1.25rem; overflow-x: auto; border-radius: .625rem; background: var(--screen); color: #f6e9ee; font: .875rem/1.6 var(--mono); }
+figure pre { margin: 0; }
+kbd, samp { display: block; font: inherit; }
+kbd { color: #fff; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
+kbd::before { content: "> "; content: "> " / ""; color: #ff9dbb; }
+/* The options, which must not break after a hyphen */
+kbd span { color: #ffc2d4; white-space: nowrap; }
+.wrap samp { white-space: pre-wrap; overflow-wrap: anywhere; }
+.copy { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.copy button { flex: none; min-width: 5.5rem; min-height: 2.75rem; border: 1px solid #ff9dbb; border-radius: .5rem; background: none; color: #fff; font: 600 .9375rem system-ui, sans-serif; cursor: pointer; }
+.copy button:hover { background: #4a1a2d; }
+pre :focus-visible { outline-color: #ff9dbb; }
+.status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.columns, .examples { display: grid; gap: 1.5rem 2.5rem; }
+.examples { gap: 2.5rem; margin-top: 2rem; }
+#safety .examples { margin: 0 0 2.5rem; }
+ul { margin: 0; padding: 0; list-style: none; }
+.links a { display: block; font-size: 1.25rem; font-weight: 650; }
+
+footer { border-top: 1px solid var(--code); }
+footer p { margin: 0; }
+
+@media (min-width: 60rem) {
+  .split { grid-template-columns: 5fr 7fr; }
+  .columns, .examples { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .wide { grid-column: 1 / -1; }
+}
+
+@media (max-width: 30rem) {
+  .copy { display: block; }
+  .copy button { width: 100%; margin-top: .75rem; }
+  nav .end { margin-left: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}

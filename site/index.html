@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<!-- Commands to type are in kbd elements, on one line each: tests/cli.rs runs them, and compares the others with README.md.
+     The output is from bictl itself, with made-up data. A translation goes into a directory with its language code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<title>bictl: unofficial CLI compatible with Tableau</title>
+<meta name="description" content="An unofficial, open-source command-line client that works with Tableau Server and Tableau Cloud through the Tableau REST API.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="bictl: unofficial CLI compatible with Tableau">
+<meta property="og:description" content="An unofficial, open-source command-line client that works with Tableau Server and Tableau Cloud.">
+<meta property="og:url" content="https://agramar.github.io/bictl/">
+<link rel="canonical" href="https://agramar.github.io/bictl/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="copy.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="band hero">
+  <nav aria-label="Main">
+    <a href="#install">Install</a>
+    <a href="#examples">Examples</a>
+    <a href="#safety">Safety</a>
+    <a href="#agents">AI agents</a>
+    <a class="end" href="https://github.com/agramar/bictl/blob/main/README.ko.md" lang="ko" hreflang="ko">한국어 문서</a>
+    <a href="https://github.com/agramar/bictl">GitHub</a>
+  </nav>
+  <div class="split">
+    <div>
+      <h1>bictl</h1>
+      <p class="lead">An unofficial command-line client that works with Tableau Server and Tableau Cloud.</p>
+      <p>It has a command for every method in the Tableau REST API reference, and answers everyday questions such as “what failed last night?” in one line.</p>
+      <p class="actions"><a class="button" href="#install">Install</a> <a href="https://github.com/agramar/bictl#readme">Read the documentation</a></p>
+      <p class="notice">An independent open-source project. It is not affiliated with, sponsored by or endorsed by Salesforce or Tableau.</p>
+    </div>
+    <figure>
+      <figcaption>Which jobs failed, and why?</figcaption>
+<pre tabindex="0" role="group" aria-label="Example: failed jobs"><kbd>bictl job failures <span>-o</span> table <span>--columns</span> name,type,endedAt,reason</kbd>
+<samp>name           type        endedAt               reason
+-------------  ----------  --------------------  -------------------------
+Monthly Sales  workbook    2026-12-24T02:14:09Z  Login failed for user etl
+Clean Orders   flow        2026-12-24T01:40:52Z  Column Region is missing
+Inventory      datasource  2026-12-23T22:05:31Z  Connection timed out</samp></pre>
+    </figure>
+  </div>
+</header>
+
+<main id="main">
+<section class="band" id="install" aria-labelledby="install-title">
+  <h2 id="install-title">Install</h2>
+  <div class="columns">
+    <div>
+      <h3>macOS and Linux</h3>
+<pre class="copy" tabindex="0" role="group" aria-label="Command for macOS and Linux"><kbd>curl <span>-fsSL</span> https://raw.githubusercontent.com/agramar/bictl/main/install/install.sh | sh</kbd></pre>
+    </div>
+    <div>
+      <h3>Windows (PowerShell)</h3>
+<pre class="copy" tabindex="0" role="group" aria-label="Command for Windows"><kbd>irm https://raw.githubusercontent.com/agramar/bictl/main/install/install.ps1 | iex</kbd></pre>
+    </div>
+  </div>
+  <p>The script downloads one program, compares its SHA-256 checksum and needs no administrator rights. Run it again to update.
+  The README describes <a href="https://github.com/agramar/bictl#install">other ways to install</a>.</p>
+  <h3>Sign in</h3>
+<pre class="copy" tabindex="0" role="group" aria-label="Command to sign in"><kbd>bictl auth login <span>--server</span> https://10ax.online.tableau.com <span>--site</span> mysite <span>--pat-name</span> my-token</kbd></pre>
+  <p>Use the address of your own server and the name of a personal access token. The command asks for the secret and does not
+  store it, unless you add <code>--remember</code> to keep it in the credential store of your operating system.</p>
+</section>
+
+<section class="band tint" id="examples" aria-labelledby="examples-title">
+  <h2 id="examples-title">Questions it answers</h2>
+  <p>The output is from bictl itself, with made-up data. Leave out <code>-o table</code> to get JSON, or use
+  <code>-o csv</code> for a spreadsheet.</p>
+  <div class="examples">
+    <figure>
+      <figcaption>What are the sales of each region?</figcaption>
+      <p>Reads the rows behind a published data source, without a view.</p>
+<pre tabindex="0" role="group" aria-label="Example: data of a data source"><kbd>bictl datasource query Orders <span>--fields</span> 'Region,SUM(Sales) AS Total' <span>--sort</span> 'Total:desc' <span>-o</span> table</kbd>
+<samp>Region   Total
+-------  ------
+West     725458
+East     678781
+Central  501240
+South    391722</samp></pre>
+    </figure>
+    <figure>
+      <figcaption>What breaks if this table changes?</figcaption>
+      <p>Lists everything that is made from a table, data source, flow or workbook, and what it is made from.</p>
+<pre tabindex="0" role="group" aria-label="Example: lineage of a table"><kbd>bictl metadata lineage table orders <span>-o</span> table <span>--columns</span> direction,type,name,project</kbd>
+<samp>direction   type        name           project
+----------  ----------  -------------  -------
+downstream  workbook    Monthly Sales  Finance
+downstream  workbook    Returns        Service
+downstream  datasource  Orders         Finance
+downstream  flow        Clean Orders   Finance</samp></pre>
+    </figure>
+    <figure class="wide">
+      <figcaption>What does nobody use any more?</figcaption>
+      <p>Lists workbooks and data sources that nobody has opened for a while. Only on Tableau Cloud, for users with access to
+      Admin Insights.</p>
+<pre tabindex="0" role="group" aria-label="Example: unused content"><kbd>bictl content stale <span>--days</span> 180 <span>-o</span> table <span>--columns</span> type,name,owner,lastAccess,daysUnused</kbd>
+<samp>type        name         owner            lastAccess           daysUnused
+----------  -----------  ---------------  -------------------  ----------
+workbook    Budget 2024  ana@example.com  2025-01-31T09:12:00  692
+datasource  Old Orders   li@example.com   2025-11-03T15:40:00  416
+workbook    Trade Fair   sam@example.com  2026-04-17T08:05:00  251</samp></pre>
+    </figure>
+  </div>
+</section>
+
+<section class="band" id="safety" aria-labelledby="safety-title">
+  <h2 id="safety-title">Safe to put in a script</h2>
+  <div class="examples">
+    <figure>
+      <figcaption>See the request before it is sent</figcaption>
+      <p><code>--dry-run</code> works with every command and masks tokens, passwords and keys.</p>
+<pre class="wrap" tabindex="0" role="group" aria-label="Example: dry run"><kbd>bictl user add <span>--name</span> ana@example.com <span>--site-role</span> Explorer <span>--dry-run</span></kbd>
+<samp>POST https://tableau.example.com/api/3.30/sites/site-1/users
+Accept: application/xml
+X-Tableau-Auth: ***
+Content-Type: application/xml
+
+&lt;tsRequest&gt;&lt;user name="ana@example.com" siteRole="Explorer"/&gt;&lt;/tsRequest&gt;</samp></pre>
+    </figure>
+    <figure>
+      <figcaption>Refuse every change</figcaption>
+      <p><code>--read-only</code>, or <code>BICTL_READ_ONLY=1</code> for all commands, stops anything that may change something.</p>
+<pre class="wrap" tabindex="0" role="group" aria-label="Example: read-only mode"><kbd>bictl workbook delete 'Monthly Sales' <span>--read-only</span></kbd>
+<samp>error: read-only mode is on (--read-only or BICTL_READ_ONLY), so `bictl workbook delete` was not sent; --dry-run shows the request</samp></pre>
+    </figure>
+  </div>
+  <ul class="columns">
+    <li><strong>It asks first.</strong> Commands that delete or replace something want a confirmation. Scripts have to say
+    <code>--yes</code>.</li>
+    <li><strong>It waits and tells.</strong> With <code>--wait</code>, a refresh that fails also makes the command fail, with an
+    exit code that a script can check.</li>
+  </ul>
+</section>
+
+<section class="band tint" id="agents" aria-labelledby="agents-title">
+  <h2 id="agents-title">Works with AI agents</h2>
+  <p>A skill teaches coding agents to find commands, look up IDs, preview changes and leave passwords to you. In Claude Code,
+  install it as a plugin:</p>
+<pre class="copy" tabindex="0" role="group" aria-label="Command for Claude Code"><kbd>/plugin install bictl <span>--marketplace</span> agramar/bictl</kbd></pre>
+  <p>Other agents can use <a href="https://github.com/agramar/bictl/tree/main/skills/bictl">the same files</a>. An agent can do
+  whatever the signed-in user can do, and it can leave out <code>--read-only</code>. Give it a user or a token with no more
+  rights than the task needs.</p>
+</section>
+
+<section class="band" id="more" aria-labelledby="more-title">
+  <h2 id="more-title">More</h2>
+  <ul class="columns links">
+    <li><a href="https://github.com/agramar/bictl#readme">README</a> The full documentation</li>
+    <li><a href="https://github.com/agramar/bictl/releases">Releases</a> Downloads and what has changed</li>
+    <li><a href="https://github.com/agramar/bictl/blob/main/SECURITY.md">Security</a> How to report a vulnerability</li>
+    <li><a href="https://github.com/agramar/bictl/blob/main/LICENSE">License</a> MIT, free to use and change</li>
+  </ul>
+</section>
+</main>
+
+<footer class="band">
+  <p>bictl is an independent open-source project. It is not affiliated with, sponsored by or endorsed by Salesforce or Tableau.
+  Tableau is a trademark of Salesforce, Inc., used here only to say what bictl is compatible with. See the
+  <a href="https://github.com/agramar/bictl/blob/main/NOTICE.md">notices</a>.</p>
+</footer>
+</body>
+</html>
