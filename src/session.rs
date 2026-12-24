@@ -60,6 +60,9 @@ pub struct Session {
     /// Set if the secret is in the credential store of the operating system.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub remembered: Option<Remembered>,
+    /// Commands that use this sign-in refuse to change something.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
     /// When the session was opened, in seconds since 1970.
     pub opened: u64,
 }
@@ -289,6 +292,7 @@ impl<'a> Context<'a> {
             token: "***".into(),
             login: s.login,
             remembered: None,
+            read_only: s.read_only,
             opened: s.opened,
         }
     }
@@ -329,7 +333,14 @@ impl<'a> Context<'a> {
     }
 
     /// Signs in and saves the session. With `remember`, the secret goes to the credential store.
-    pub fn sign_in(&mut self, server: &str, site: &str, credentials: &Credentials, remember: bool) -> Result<Session> {
+    pub fn sign_in(
+        &mut self,
+        server: &str,
+        site: &str,
+        credentials: &Credentials,
+        remember: bool,
+        read_only: bool,
+    ) -> Result<Session> {
         let get = |k: &str| credentials.iter().find(|(n, _)| *n == k).map(|(_, v)| v.clone());
         let remembered = match get("pat-name").filter(|_| remember) {
             Some(pat_name) => Some(Remembered {
@@ -352,9 +363,14 @@ impl<'a> Context<'a> {
         if kept.is_ok() {
             s.remembered = remembered;
         }
-        let old = load()?.profiles.remove(&self.slot).and_then(|s| s.remembered);
+        s.read_only = read_only;
+        let old = load()?.profiles.remove(&self.slot);
         self.write(Some(s.clone()));
-        if let Some(old) = old.filter(|o| s.remembered.as_ref().is_none_or(|r| r.account != o.account)) {
+        if !read_only && old.as_ref().is_some_and(|o| o.read_only) {
+            eprintln!("warning: profile '{}' is no longer read-only; sign in with --read-only to change that", self.slot);
+        }
+        if let Some(old) = old.and_then(|o| o.remembered).filter(|o| s.remembered.as_ref().is_none_or(|r| r.account != o.account))
+        {
             forget_secret(&old);
         }
         match kept {
@@ -459,7 +475,8 @@ impl<'a> Context<'a> {
         c.extend(r.impersonate.clone().map(|u| ("impersonate-user-id", u)));
         match self.open_session(&old.server, &old.site, &c) {
             Ok(s) => {
-                let s = Session { remembered: Some(r), api_version: self.lasting_version(&s, Some(&old)), ..s };
+                let read_only = saved.as_ref().is_some_and(|o| o.read_only);
+                let s = Session { remembered: Some(r), read_only, api_version: self.lasting_version(&s, Some(&old)), ..s };
                 if saved.is_some_and(|o| o.site == old.site) {
                     self.write(Some(s));
                 } else {
@@ -516,6 +533,12 @@ impl<'a> Context<'a> {
     /// The saved sign-in of the current profile.
     pub fn saved(&self) -> Result<Option<Session>> {
         Ok(load()?.profiles.remove(&self.g.profile))
+    }
+
+    /// Whether this command uses a saved sign-in that is read-only.
+    pub fn profile_is_read_only(&self) -> Result<bool> {
+        let used = self.g.token.is_none() && self.environment().is_none();
+        Ok(used && self.saved()?.is_some_and(|s| s.read_only))
     }
 
     /// A small XML request outside the catalog flow.

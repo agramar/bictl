@@ -10,7 +10,7 @@ use crate::{
     store,
     time::utc,
 };
-use clap::ArgMatches;
+use clap::{parser::ValueSource, ArgMatches};
 use serde_json::json;
 use std::io::IsTerminal;
 
@@ -73,7 +73,9 @@ pub fn login(ctx: &mut Context, op: &Operation, m: &ArgMatches) -> Result<()> {
         eprintln!("warning: {server} is not encrypted; credentials are sent in the clear");
     }
     let site = site(ctx, &server);
-    let s = ctx.sign_in(&server, &site, &c, remember)?;
+    // Not from BICTL_READ_ONLY: the profile would stay read-only when the variable is gone.
+    let read_only = m.value_source("g:read-only") == Some(ValueSource::CommandLine);
+    let s = ctx.sign_in(&server, &site, &c, remember, read_only)?;
     show(ctx, &s)
 }
 
@@ -163,7 +165,11 @@ pub fn status(ctx: &mut Context) -> Result<()> {
     if ctx.g.token.is_some() {
         let server = ctx.g.server.clone().or_else(|| saved.map(|s| s.server));
         let note = "commands use the token in --token or TABLEAU_TOKEN";
-        return output::value(&ctx.g, &json!({ "signedIn": false, "server": server, "siteId": ctx.g.site_id, "note": note }));
+        let read_only = ctx.g.read_only;
+        return output::value(
+            &ctx.g,
+            &json!({ "signedIn": false, "server": server, "siteId": ctx.g.site_id, "readOnly": read_only, "note": note }),
+        );
     }
     if let Some(c) = ctx.environment() {
         let note = "commands use the credentials in the environment";
@@ -179,6 +185,7 @@ pub fn status(ctx: &mut Context) -> Result<()> {
                     "userId": s.user_id,
                     "apiVersion": s.api_version,
                     "login": s.login,
+                    "readOnly": ctx.g.read_only,
                     "note": note,
                 }),
                 None => json!({
@@ -186,6 +193,7 @@ pub fn status(ctx: &mut Context) -> Result<()> {
                     "server": target.server,
                     "site": target.site,
                     "login": login_label(&c),
+                    "readOnly": ctx.g.read_only,
                     "note": note,
                 }),
             },
@@ -216,6 +224,7 @@ pub fn list(ctx: &Context) -> Result<()> {
             "site": s.site,
             "login": s.login,
             "remembered": s.remembered.is_some(),
+            "readOnly": s.read_only,
             // Up to version 0.4.0, the time was not saved.
             "signedInAt": Some(s.opened).filter(|t| *t > 0).map(utc),
         })
@@ -241,6 +250,7 @@ fn show(ctx: &Context, s: &Session) -> Result<()> {
             "apiVersion": s.api_version,
             "login": s.login,
             "remembered": matches!(secret, Ok(Some(_))),
+            "readOnly": ctx.g.read_only || s.read_only,
         }),
     )
 }

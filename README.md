@@ -83,6 +83,10 @@ session has expired.
 no such store; use the environment variables below there. Create a separate token for each computer, because on Tableau Cloud
 a sign-in ends the previous session of the same token. Commands that run at the same time on one computer share a session.
 
+Sign in with `--read-only` to protect a profile, for example the one of a production site: commands that use it then refuse
+every change, and `bictl auth status` and `bictl auth list` show `readOnly`. This stays on until you sign in again without it.
+It does not apply to commands that use `--token` or credentials in the environment, because they do not use the profile.
+
 Scripts can skip `auth login` and set environment variables. The CLI then signs in when needed, and again when the session
 expires:
 
@@ -129,8 +133,9 @@ Things that work everywhere:
 - **`--dry-run`** shows the request without sending it. Tokens, passwords, client secrets, private keys and keychains are
   masked, also in `--set` and `--body`.
 - **`--read-only`** refuses every command that may change something before it is sent. Set `BICTL_READ_ONLY=1` to have it on
-  all the time. It prevents mistakes, but it is not a lock: whoever can run `bictl` can also leave it out. If a user must
-  not be able to change anything, sign in as a Tableau user without those rights.
+  all the time, or [sign in](#sign-in) with `--read-only` to have it on for one profile. It prevents mistakes, but it is not a
+  lock: whoever can run `bictl` can also turn it off. If a user must not be able to change anything, sign in as a Tableau user
+  without those rights.
 - **Names instead of LUIDs:** where `--help` says `NAME|LUID` or "name or LUID", the exact name also works, for example
   `bictl workbook refresh 'Monthly Sales'`. If several items have the name, the command stops and lists them. This works for
   workbooks, data sources, views, custom views, flows, projects, users, groups and group sets.

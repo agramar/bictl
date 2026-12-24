@@ -574,6 +574,19 @@ mod remember {
     }
 
     #[test]
+    fn a_new_session_stays_read_only() {
+        let (f, sign_ins) = one_session_at_a_time();
+        assert!(login(&f, &["--remember", "--read-only"]).status.success());
+        expire(&f);
+        f.ok(&["project", "list"]);
+        assert_eq!((status(&f)["readOnly"].as_bool(), sign_ins.load(Ordering::SeqCst)), (Some(true), 2));
+        expire(&f);
+        f.ok(&["auth", "switch-site", "--content-url", "other"]);
+        assert_eq!((status(&f)["readOnly"].as_bool(), sign_ins.load(Ordering::SeqCst)), (Some(true), 3));
+        assert!(f.fails(&["project", "delete", P1, "--yes"], 2).contains("profile 'default'"));
+    }
+
+    #[test]
     fn commands_at_the_same_time_share_the_new_session() {
         let (f, sign_ins) = one_session_at_a_time();
         assert!(login(&f, &["--remember"]).status.success());
@@ -599,11 +612,11 @@ mod remember {
             _ if r.path.ends_with("/serverinfo") => None,
             _ => Some(expired()),
         });
-        assert!(login(&f, &["--remember"]).status.success());
+        assert!(login(&f, &["--remember", "--read-only"]).status.success());
         let e = f.fails(&["project", "list"], 3);
         assert!(e.contains("rejected the remembered token 'ci'") && e.contains("--remember"), "{e}");
         assert!(secrets(&f).is_empty());
-        assert_eq!(status(&f)["remembered"], false);
+        assert_eq!((&status(&f)["remembered"], &status(&f)["readOnly"]), (&json!(false), &json!(true)));
         f.fails(&["project", "list"], 3);
         assert_eq!(sign_ins.load(Ordering::SeqCst), 2);
     }
@@ -1062,6 +1075,67 @@ fn read_only_mode_refuses_changes() {
         let out = f.command(&["workbook", "delete", W1, "--yes"]).env("BICTL_READ_ONLY", value).output().unwrap();
         assert_eq!(out.status.code(), Some(if refused { 2 } else { 0 }), "BICTL_READ_ONLY={value}");
     }
+}
+
+#[test]
+fn a_profile_can_be_read_only() {
+    let f = several_sites();
+    f.login();
+    std::fs::write(f.dir.join("a.twb"), b"x").unwrap();
+    let login = |before: &[&str], profile: &str, more: &[&str]| {
+        let args = ["auth", "login", "--profile", profile, "--server", &f.url, "--site", "sales", "--pat-name", "ci"];
+        f.command(&[before, &args, more].concat()).env("TABLEAU_PAT_SECRET", "s").output().unwrap()
+    };
+    let read_only = |profile: &str| -> Value {
+        let v: Value = serde_json::from_str(&f.ok(&["auth", "status", "--profile", profile])).unwrap();
+        v["readOnly"].clone()
+    };
+    let delete = ["project", "delete", P1, "--yes"];
+
+    let out = login(&[], "prod", &["--read-only"]);
+    assert!(out.status.success() && out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap()["readOnly"], true);
+    let count = f.requests().len();
+    for args in [
+        &delete[..],
+        &["project", "update", P1, "--name", "n"],
+        &["file-upload", "upload", "a.twb"],
+        &["api", "delete", "/api/3.27/sites/id-sales/projects/p1"],
+    ] {
+        let e = f.fails(&[args, &["--profile", "prod"]].concat(), 2);
+        assert!(e.contains("read-only mode is on (profile 'prod')"), "{args:?}: {e}");
+        let out = f.command(args).env("TABLEAU_PROFILE", "prod").env("BICTL_READ_ONLY", "0").output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+    }
+    assert_eq!(f.requests().len(), count);
+    f.ok(&["project", "list", "--profile", "prod"]);
+    assert!(f.ok(&[&delete[..], &["--profile", "prod", "--dry-run"]].concat()).starts_with("DELETE "));
+
+    // Other sign-ins are not affected.
+    f.ok(&delete);
+    f.ok(&[&delete[..], &["--profile", "prod", "--token", "given", "--site-id", "id-sales"]].concat());
+    assert!(login(&[], "default", &["--read-only"]).status.success());
+    f.fails(&delete, 2);
+    assert!(as_robot(&f, "sales", &delete).status.success());
+
+    let v: Value = serde_json::from_str(&f.ok(&["auth", "list"])).unwrap();
+    assert_eq!((&v[0]["readOnly"], &v[1]["readOnly"]), (&json!(true), &json!(true)));
+    f.ok(&["auth", "switch-site", "--content-url", "other", "--profile", "prod"]);
+    assert_eq!(read_only("prod"), true);
+
+    // It ends with the next sign-in, but not silently.
+    let out = login(&[], "prod", &[]);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("profile 'prod' is no longer read-only"));
+    assert_eq!(read_only("prod"), false);
+    f.ok(&[&delete[..], &["--profile", "prod"]].concat());
+    assert!(login(&["--read-only"], "prod", &[]).status.success());
+    assert_eq!(read_only("prod"), true);
+
+    // The variable is not saved.
+    let mut c = f.command(&["auth", "login", "--profile", "test", "--server", &f.url, "--pat-name", "ci", "--pat-secret", "s"]);
+    let out = c.env("BICTL_READ_ONLY", "1").output().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&out.stdout).unwrap()["readOnly"], true);
+    assert_eq!(read_only("test"), false);
 }
 
 fn sent(r: &Received) -> Value {
